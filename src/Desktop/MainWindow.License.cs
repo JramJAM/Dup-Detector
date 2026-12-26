@@ -1,7 +1,9 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace DupDetector;
 
@@ -12,6 +14,7 @@ internal sealed partial class MainWindow
 
     private void ConfigureLicenseTarget()
     {
+        Opened += AttachFullscreenInput;
         // Leave implicit capture on the hit target until mouse-up.
         LicenseTarget.AddHandler(PointerPressedEvent, LicensePressed, RoutingStrategies.Bubble, true);
         LicenseTarget.AddHandler(PointerMovedEvent, LicenseMoved, RoutingStrategies.Bubble, true);
@@ -30,6 +33,24 @@ internal sealed partial class MainWindow
             if (e.Key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin)
                 licensePointer = null;
         }, RoutingStrategies.Tunnel, true);
+    }
+
+    private void AttachFullscreenInput(object? sender, EventArgs args)
+    {
+        // Avalonia draws its hover title bar above the window in full screen.
+        // That layer is a sibling of the window, so listen at their common host.
+        if (this.GetVisualParent() is not Interactive host) return;
+        Opened -= AttachFullscreenInput;
+        host.AddHandler(PointerPressedEvent, (s, e) =>
+        {
+            if (WindowState != WindowState.FullScreen || e.Source is not Visual source ||
+                this.IsVisualAncestorOf(source)) return;
+
+            LicensePressed(s, e);
+            // Only redirect a qualifying press. The existing target then owns
+            // motion, cancellation and release, even if the title bar retracts.
+            if (licensePointer == e.Pointer) e.Pointer.Capture(LicenseTarget);
+        }, RoutingStrategies.Tunnel);
     }
 
     private bool InLicenseArea(PointerPoint point)

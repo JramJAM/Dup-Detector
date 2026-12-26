@@ -45,6 +45,37 @@ internal static class Program
         return lifetime.Start(args);
     }
 
+    private static async Task CheckWindowInput(MainWindow window, Border target)
+    {
+        // A window-only hit test misses sibling decorations. Hover at the top
+        // edge first so full-screen runs also exercise the drawn title bar.
+        var host = (Control)window.GetVisualParent()!;
+        var origin = window.TranslatePoint(default, host)!.Value;
+        using var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+        target.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, target, pointer,
+            host, origin, 1, new PointerPointProperties(), KeyModifiers.None));
+        await Task.Delay(150);
+
+        for (int y = 0; y <= 8; y++)
+        for (int x = 0; x <= 8; x++)
+        {
+            var point = origin + new Vector(x, y);
+            var hit = host.InputHitTest(point) ?? throw new TestFailure("Missing window hit");
+            bool inside = x < 8 && y < 8;
+            if (window.WindowState != WindowState.FullScreen)
+                Require((hit == target) == inside, "decorated client bounds");
+
+            // Model implicit mouse capture and cancel each press before release.
+            pointer.Capture(hit);
+            var press = new PointerPressedEventArgs(hit, pointer, host, point, 2,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed),
+                KeyModifiers.Shift);
+            hit.RaiseEvent(press);
+            Require((press.Handled && pointer.Captured == target) == inside, "window pointer routing");
+            pointer.Capture(null);
+        }
+    }
+
     private static async Task Exercise(MainWindow w, ClassicDesktopStyleApplicationLifetime life,
         string root, string? captures)
     {
@@ -144,6 +175,7 @@ internal static class Program
         Require(w.InputHitTest(new Point(0, 0)) == target && w.InputHitTest(new Point(7.99, 7.99)) == target
             && w.InputHitTest(new Point(8, 2)) != target && w.InputHitTest(new Point(2, 8)) != target,
             "window hit test bounds");
+        await CheckWindowInput(w, target);
         var license = new LicenseWindow(w);
         var dismissed = license.ShowDialog(w);
         await Wait(() => license.IsVisible);
