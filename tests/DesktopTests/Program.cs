@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Interactivity;
+using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -133,6 +134,28 @@ internal static class Program
             if (cancel) Require(!w.Busy && ActionSelector().SelectedIndex == 0, "cancel clears consent");
         }
         await Wait(() => w.IsVisible);
+        var target = w.FindControl<Border>("LicenseTarget")!;
+        Require(target.TranslatePoint(default, w) == new Point(0, 0) && target.Bounds.Size == new Size(8, 8)
+            && !target.Focusable && !target.IsTabStop && ToolTip.GetTip(target) == null,
+            "window hit area stays unpadded and outside keyboard navigation");
+        Require(w.InputHitTest(new Point(0, 0)) == target && w.InputHitTest(new Point(7.99, 7.99)) == target
+            && w.InputHitTest(new Point(8, 2)) != target && w.InputHitTest(new Point(2, 8)) != target,
+            "window hit test bounds");
+        var license = new LicenseWindow(w);
+        var dismissed = license.ShowDialog(w);
+        await Wait(() => license.IsVisible);
+        var terms = license.FindControl<TextBox>("Terms")!;
+        var expected = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "LICENSE"));
+        Require(license.Owner == w && !license.ShowInTaskbar && terms.IsReadOnly && terms.CaretIndex == 0
+            && terms.Text?.ReplaceLineEndings() == expected.ReplaceLineEndings(), "owned dialog and full license");
+        Require(terms.Bounds.Height > 150 && license.ActualThemeVariant == ThemeVariant.Dark, "readable dark dialog");
+        Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
+        await Wait(() => license.ActualThemeVariant == ThemeVariant.Light && Equals(license.Background, w.Background));
+        Click("Close", license);
+        await dismissed;
+        Application.Current.RequestedThemeVariant = ThemeVariant.Dark;
+        await Wait(() => w.ActualThemeVariant == ThemeVariant.Dark);
+        Console.WriteLine("PASS desktop window bounds, ownership, complete offline terms, theme and close");
         Require(!w.FindControl<Button>("ScanButton")!.IsEnabled, "starts in manual mode with no folder");
         w.OpenFolder(root);
         Require(w.FindControl<TextBlock>("Location")!.Text == "Sample Pictures", "neutral folder label");

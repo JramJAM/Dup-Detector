@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:chrome="using:Avalonia.Controls.Chrome"
         x:Class="DupDetector.MainWindow"
         Title="JAM Dup Detector" Width="1110" Height="774" MinWidth="830" MinHeight="570"
         WindowStartupLocation="CenterScreen">
@@ -49,6 +50,7 @@
       <Setter Property="BorderBrush" Value="{DynamicResource JamAccentTextFillColorPrimaryBrush}"/>
     </Style>
   </Window.Styles>
+  <Panel>
   <Grid Margin="24,18,24,14" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="16">
     <Grid ColumnDefinitions="Auto,*,Auto,*,Auto">
       <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
@@ -80,4 +82,9 @@
       <Button x:Name="StopButton" Grid.Column="2" IsVisible="False">Stop</Button>
     </Grid>
   </Grid>
+    <Border x:Name="LicenseTarget" HorizontalAlignment="Left" VerticalAlignment="Top"
+            Width="8" Height="8" UseLayoutRounding="False" Background="Transparent"
+            chrome:WindowDecorationProperties.ElementRole="User" Focusable="False" IsTabStop="False"
+            IsHitTestVisible="True" ZIndex="1"/>
+  </Panel>
 </Window>

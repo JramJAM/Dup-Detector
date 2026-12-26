@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../VisualTests/SamplePicture.cs" Link="SamplePicture.cs"/>
+    <None Include="../../LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest"/>
     <ProjectReference Include="../../src/Desktop/Desktop.csproj"/>
   </ItemGroup>
 </Project>

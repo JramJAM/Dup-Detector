@@ -31,6 +31,7 @@ internal sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        ConfigureLicenseTarget();
         using var stream = typeof(App).Assembly.GetManifestResourceStream("app.png")!;
         var logo = new Bitmap(stream);
         Icon = new WindowIcon(logo);
