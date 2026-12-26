@@ -106,7 +106,7 @@ Recovery is ordinary storage, without separate encryption. Anyone who can read t
 
 ## System Requirements
 
-- A 64-bit Windows 10 or 11 PC, or a modern x64 Linux desktop with X11 or XWayland, glibc, fonts and a folder picker. Linux requires a file system that supports safe moves without replacing existing files.
+- A 64-bit Windows 10 or 11 PC, or a modern x64 Linux desktop with Wayland, X11 or XWayland, glibc and fonts. Native Wayland needs a working EGL graphics driver. Linux requires a file system that supports safe moves without replacing existing files.
 - Read access for scanning and permission to create folders and move files for cleanup or restore. Both portable builds include their own .NET runtime.
 - Exact matching recognizes JPEG, PNG, GIF, BMP, TIFF, WebP, HEIC, HEIF and AVIF. The app checks the extension and file header. JPEG includes JPG, JPE and JFIF.
 - Visual comparison supports still JPEG, PNG, WebP, BMP and GIF pictures up to 40 million pixels, 32,768 pixels per side and 96 MiB per file. Unsupported, animated and oversized pictures remain eligible for exact comparison. Some may have no preview.
@@ -116,10 +116,11 @@ Recovery is ordinary storage, without separate encryption. Anyone who can read t
 Keep the entire portable **JAM Dup Detector** folder together, including its lowercase **app** folder, documentation and license files. There is no installer.
 
 - **Windows** — Open **JAM Dup Detector.exe** in the portable folder.
-- **Linux** — Open **JAM Dup Detector** in the portable folder. Preserve executable permissions on the launcher and the program inside **app** when copying the folder.
+- **Linux** — Open **JAM Dup Detector** in the portable folder. Preserve executable permissions on the launcher and the program inside **app** when copying the folder. The app tries native Wayland when available and can fall back to X11 or XWayland at startup.
 
 ## Troubleshooting
 
+- **The window won’t open on Wayland** — If your desktop also has XWayland, open a terminal in the portable folder and run `env -u WAYLAND_DISPLAY "./JAM Dup Detector"` to use XWayland for that launch.
 - **A theme won’t load** — Choose a local JAM version 2 JSON theme or collection up to 2 MiB. The library holds up to 256 themes. If another window changed your saved colors, close and reopen the app before trying again.
 - **No matches** — Check the starting folder and **Include subfolders**. Try **Visual matches** for resized or recompressed copies. Cropping, strong compression, changed colors or fine detail can prevent a match. If **Activity** reports too many possible matches, scan smaller folders.
 - **A picture needs review** — Small or transparent pictures, extreme resizing, uncertain quality or competing matches can require a human decision. The app can miss a change. Compare originals before permanently deleting a version.

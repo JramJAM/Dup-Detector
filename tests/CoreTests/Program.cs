@@ -57,6 +57,25 @@ try
         Check(group.Keeper(KeepRule.ShortestPath).Path == shortest, "shortest");
     });
 
+    if (OperatingSystem.IsLinux())
+    {
+        Run("Linux case-sensitive names and literal path characters survive recovery", () =>
+        {
+            var original = Write(@"Album #1/été %20\photo.png", 1);
+            var other = Write(@"Album #1/été %20\PHOTO.png", 2);
+            var nested = Write("Album #1/été %20/photo.png", 3);
+            var group = Scan().Groups.Single();
+            Check(group.Files.Select(p => p.Path).ToHashSet().SetEquals([original, other, nested]),
+                "distinct paths in the same group");
+            CheckSuccess(Auto(), 2);
+            Check(!File.Exists(original) && !File.Exists(other) && IsRed(nested), "keep only newest");
+            var saved = Recovery();
+            Check(saved.Select(p => p.OriginalPath).ToHashSet().SetEquals([original, other]), "saved paths");
+            CheckSuccess(Engine.Restore(root, saved, null, default), 2);
+            Check(IsRed(original) && IsRed(other) && IsRed(nested), "restore exact names");
+        });
+    }
+
     Run("manual subset, skipped group, conflicts and recovery", () =>
     {
         var chosen = Write("album/keep.png");

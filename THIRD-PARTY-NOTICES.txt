@@ -29,6 +29,7 @@ Avalonia.HarfBuzz
 Avalonia.Native
 Avalonia.Remote.Protocol
 Avalonia.Skia
+Avalonia.Wayland
 Avalonia.Win32
 Avalonia.X11
 
@@ -59,6 +60,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+NWayland 0.11.0
+https://github.com/kekekeks/NWayland/blob/2c37c6f84c45e2e0428221b24ff486187e8ae873/licence.md
+Copyright (c) 2014 Steven Kirk
+The MIT license terms above also apply to NWayland.
 
 Avalonia third-party notices (NOTICE.md)
 ----------------------------------------

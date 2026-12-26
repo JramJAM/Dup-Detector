@@ -11,7 +11,15 @@ dotnet run --project tests/DesktopTests -c Release
 dotnet run --project src/Desktop -c Release
 ```
 
-The core suite creates temporary synthetic PNGs. Link coverage uses Windows PowerShell on Windows and ln on Linux. The desktop suite needs a display. On a Linux build machine, prefix its command with `xvfb-run -a` and install the X11 libraries, fonts, Fontconfig and Xvfb. The desktop test invokes the application controls and injects a temporary folder instead of opening the operating system picker. The repeat interval is shortened for the test. Neither suite needs a real picture library.
+The core suite creates temporary synthetic PNGs. Link coverage uses Windows PowerShell on Windows and ln on Linux. On Linux run as an ordinary user with a case-sensitive temporary directory, such as the default /tmp inside WSL 2. The desktop suite needs a display. It invokes the application controls and injects a temporary folder instead of opening the operating system picker. The repeat interval is shortened for the test. Neither suite needs a real picture library.
+
+### Linux display checks
+
+The shared desktop startup tries Avalonia's Wayland backend when `WAYLAND_DISPLAY` is set. It can fall back to X11 during initialization. A successful run with both displays available does not prove native Wayland support. Avalonia 12.2.2 requires `xdg_wm_base` version 3 or later. A WSLg session advertising only version 1 needs XWayland or a newer nested compositor.
+
+- In a Wayland session with EGL, run `env -u DISPLAY WAYLAND_DEBUG=1 dotnet run --project tests/DesktopTests -c Release`. Verify the app title on an `xdg_toplevel` and rendered surface buffers. Use a private test profile and keep protocol traces out of Git. For a virtual display, point `WAYLAND_DISPLAY` at a private Weston socket.
+- To test X11 by itself, use `env -u WAYLAND_DISPLAY xvfb-run -a dotnet run --project tests/DesktopTests -c Release` with the X11 libraries, fonts, Fontconfig and Xvfb installed.
+- Check **Choose folder** and theme import separately on the target desktop. The compositor and desktop portal determine whether Avalonia uses a system or in-app picker.
 
 The visual suite encodes its own pictures with SkiaSharp. It covers format detection, resizing, compression, orientation, localized edits, uncertain matches, preferred formats and stale files. Pass a folder such as `-- build/captures` after the desktop test command to capture the dark-mode views. Use an isolated profile. Review each resulting image for private details before including it in documentation.
 

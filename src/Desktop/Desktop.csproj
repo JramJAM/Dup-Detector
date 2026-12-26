@@ -13,6 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="../Core/Core.csproj"/>
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2"/>
+    <PackageReference Include="Avalonia.Wayland" Version="12.2.2"/>
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2"/>
     <EmbeddedResource Include="../../assets/app.png" LogicalName="app.png"/>
     <AssemblyMetadata Include="License" Value="MIT + Commons Clause"/>
