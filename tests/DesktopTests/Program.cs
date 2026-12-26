@@ -17,17 +17,20 @@ internal static class Program
     public static int Main(string[] args)
     {
         var lifetime = new ClassicDesktopStyleApplicationLifetime { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        App.Build().SetupWithLifetime(lifetime);
-        var window = new MainWindow { TestInterval = TimeSpan.FromMilliseconds(450) };
-        lifetime.MainWindow = window;
+        var scratch = Directory.CreateTempSubdirectory("Gallery-");
+        string profile = scratch.CreateSubdirectory("Profile").FullName;
+        App.Build(profile).SetupWithLifetime(lifetime);
+        var window = (MainWindow)lifetime.MainWindow!;
+        window.TestInterval = TimeSpan.FromMilliseconds(450);
         Application.Current!.RequestedThemeVariant = ThemeVariant.Dark;
         Dispatcher.UIThread.Post(async () =>
         {
-            var scratch = Directory.CreateTempSubdirectory("Gallery-");
             int exit = 1;
             try
             {
                 string root = scratch.CreateSubdirectory("Sample Pictures").FullName;
+                LibraryTests.Run(scratch.CreateSubdirectory("Library").FullName);
+                await AppearanceTests.Run(window, scratch.CreateSubdirectory("Themes").FullName, args.FirstOrDefault(), profile);
                 await Exercise(window, lifetime, root, args.FirstOrDefault());
                 exit = 0;
             }
@@ -284,6 +287,11 @@ internal static class Program
         Click("Compare");
         await Wait(() => life.Windows.Any(d => d.Title == "Compare versions" &&
             d.GetVisualDescendants().OfType<Image>().Count(i => i.Source != null) == 2));
+        var comparison = life.Windows.Single(d => d.Title == "Compare versions");
+        w.Appearance.Select("light");
+        await Wait(() => comparison.ActualThemeVariant == ThemeVariant.Light && w.ActualThemeVariant == ThemeVariant.Light);
+        w.Appearance.Select("dark");
+        await Wait(() => comparison.ActualThemeVariant == ThemeVariant.Dark);
         await Accept("Next");
         await Accept("Close");
         Click("Review moves");
@@ -305,6 +313,13 @@ internal static class Program
             var dialog = life.Windows.Single(d => d.Title == "Allow automatic visual matching?");
             var allowButton = dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Allow this run");
             Require(!allowButton.IsEnabled, "visual consent starts unchecked");
+            if (!allow)
+            {
+                w.Appearance.Select("light");
+                await Wait(() => dialog.ActualThemeVariant == ThemeVariant.Light);
+                Require(!allowButton.IsEnabled, "theme changes preserve consent");
+                w.Appearance.Select("dark");
+            }
             if (allow) dialog.GetVisualDescendants().OfType<CheckBox>().Single().IsChecked = true;
             await Accept(allow ? "Allow this run" : "Cancel");
         }

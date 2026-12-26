@@ -1,23 +1,30 @@
 using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Themes.Fluent;
+using Avalonia.Markup.Xaml;
 
 [assembly: InternalsVisibleTo("DesktopTests")]
 namespace DupDetector;
 
-public sealed class App : Application
+public sealed partial class App : Application
 {
+    private string? profile;
+    internal Appearance Appearance { get; private set; } = null!;
     [STAThread]
     public static void Main(string[] args) => Build().StartWithClassicDesktopLifetime(args);
-    public static AppBuilder Build() => AppBuilder.Configure<App>().UsePlatformDetect();
+    public static AppBuilder Build(string? profile = null) =>
+        AppBuilder.Configure(() => new App { profile = profile }).UsePlatformDetect();
 
-    public override void Initialize() => Styles.Add(new FluentTheme());
+    public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
     public override void OnFrameworkInitializationCompleted()
     {
+        Appearance = new Appearance(profile ?? ThemeLibrary.DefaultDirectory);
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            desktop.Exit += (_, _) => Appearance.Dispose();
             desktop.MainWindow = new MainWindow();
+        }
         base.OnFrameworkInitializationCompleted();
     }
 }

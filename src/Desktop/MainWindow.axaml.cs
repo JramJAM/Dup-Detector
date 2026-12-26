@@ -81,7 +81,7 @@ internal sealed partial class MainWindow : Window
         };
         Closed += (_, _) => { ClearThumbnails(); logo.Dispose(); };
         ConfigureAppearance();
-        Tell("Processing stays on this computer. Recovery is the default action.");
+        Tell(Appearance.Warning ?? "Processing stays on this computer. Recovery is the default action.");
         Switch(View.Review);
     }
 
@@ -254,7 +254,7 @@ internal sealed partial class MainWindow : Window
         AutomationProperties.SetName(details, title);
         var heading = Label(title, 22, true);
         var body = needsConsent
-            ? Rows("Auto,Auto,*,Auto,Auto", heading, Label(message, 15, true), details, consent, buttons)
+            ? Rows("Auto,Auto,*,Auto,Auto", heading, Label(message, 15, true, "warning"), details, consent, buttons)
             : Rows("Auto,Auto,*,Auto", heading, Label(message), details, buttons);
         body.Margin = new Thickness(24);
         dialog.Content = body;

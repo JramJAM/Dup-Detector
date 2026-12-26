@@ -89,6 +89,7 @@ internal sealed partial class MainWindow
         void UpdateTotals()
         {
             bool pending = choice.Settings != ManualSettings;
+            detail.Classes.Set("warning", action.SelectedIndex == 1 || pending);
             int count = choices.Sum(x => x.Targets.Count);
             long bytes = choices.Sum(x => x.Targets.Sum(f => f.Bytes));
             int groups = choices.Count(x => x.Targets.Count > 0);

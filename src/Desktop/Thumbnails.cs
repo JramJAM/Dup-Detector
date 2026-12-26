@@ -87,8 +87,7 @@ internal sealed partial class MainWindow
         {
             Title = "Compare versions", Icon = Icon, Width = 1020, Height = 640,
             MinWidth = 680, MinHeight = 400, ShowInTaskbar = false,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Background = Background, Foreground = Foreground
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
         var left = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
         var right = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };

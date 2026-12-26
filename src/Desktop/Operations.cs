@@ -15,7 +15,7 @@ internal sealed partial class MainWindow
     private int recoveryPage;
     private string autoSummary = "No automatic runs this session.";
     private TextBlock? autoTotals;
-    internal TimeSpan? TestInterval { get; init; }
+    internal TimeSpan? TestInterval { get; set; }
 
     private Control Automatic()
     {
@@ -28,6 +28,7 @@ internal sealed partial class MainWindow
         action.SelectionChanged += (_, _) =>
         {
             bool delete = action.SelectedIndex == 1;
+            actionHint.Classes.Set("warning", delete);
             actionHint.Text = delete ? "Permanent loss. No Recovery or trash." : "Keep moved files available for restore.";
             start.Content = delete ? "Review automatic deletion" : "Start automatic cleanup";
         };

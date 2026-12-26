@@ -9,7 +9,7 @@
              ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.Name="License text" Padding="12"/>
     <DockPanel Grid.Row="2" Margin="0,14,0,0">
       <Button DockPanel.Dock="Right" Classes="accent" IsCancel="True" Click="CloseClick" Content="Close"/>
-      <TextBlock x:Name="Notices" TextWrapping="Wrap" TextTrimming="None" Margin="0,0,12,0"
+      <TextBlock Classes="secondary" TextWrapping="Wrap" TextTrimming="None" Margin="0,0,12,0"
                  Text="JAM Dup Detector is source-available. Third-party components retain their own licenses. See THIRD-PARTY-NOTICES.txt beside the launcher."/>
     </DockPanel>
   </Grid>
