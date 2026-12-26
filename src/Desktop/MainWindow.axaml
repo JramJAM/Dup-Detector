@@ -1,0 +1,81 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="DupDetector.MainWindow"
+        Title="JAM Dup Detector" Width="1110" Height="774" MinWidth="830" MinHeight="570"
+        WindowStartupLocation="CenterScreen">
+  <Window.Styles>
+    <Style Selector="Border.card">
+      <Setter Property="Background" Value="{DynamicResource JamCardBackgroundFillColorDefaultBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource JamCardStrokeColorDefaultBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="9"/>
+      <Setter Property="Padding" Value="16"/>
+    </Style>
+    <Style Selector="TextBlock.secondary">
+      <Setter Property="Foreground" Value="{DynamicResource JamTextFillColorSecondaryBrush}"/>
+    </Style>
+    <Style Selector="TextBlock.highlight">
+      <Setter Property="Foreground" Value="{DynamicResource JamAccentTextFillColorPrimaryBrush}"/>
+    </Style>
+    <Style Selector="Button">
+      <Setter Property="CornerRadius" Value="6"/>
+      <Setter Property="Padding" Value="14,8"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Button.nav">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="16,9"/>
+    </Style>
+    <Style Selector="Button.nav:pointerover">
+      <Setter Property="Background" Value="{DynamicResource JamSubtleFillColorSecondaryBrush}"/>
+    </Style>
+    <Style Selector="Button.nav.current">
+      <Setter Property="Background" Value="{DynamicResource JamControlFillColorDefaultBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource JamAccentTextFillColorPrimaryBrush}"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style Selector="Border.chosen">
+      <Setter Property="BorderBrush" Value="{DynamicResource JamAccentTextFillColorPrimaryBrush}"/>
+    </Style>
+    <Style Selector="Button.group">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="Padding" Value="8"/>
+    </Style>
+    <Style Selector="Button.group.current">
+      <Setter Property="Background" Value="{DynamicResource JamSubtleFillColorSecondaryBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource JamAccentTextFillColorPrimaryBrush}"/>
+    </Style>
+  </Window.Styles>
+  <Grid Margin="24,18,24,14" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="16">
+    <Grid ColumnDefinitions="Auto,*,Auto,*,Auto">
+      <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+        <Image x:Name="Logo" Width="38" Height="38"/>
+        <TextBlock FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center">JAM Dup Detector</TextBlock>
+      </StackPanel>
+      <StackPanel x:Name="Navigation" Grid.Column="2" Spacing="5" Orientation="Horizontal">
+        <Button Classes="nav" x:Name="ReviewTab">Review</Button>
+        <Button Classes="nav" x:Name="AutoTab">Automatic</Button>
+        <Button Classes="nav" x:Name="RecoveryTab">Recovery</Button>
+      </StackPanel>
+      <Button Grid.Column="4" x:Name="HistoryButton">Activity</Button>
+    </Grid>
+    <Border Grid.Row="1" Classes="card" Padding="14,12">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="14">
+        <Button x:Name="Browse">Choose folder</Button>
+        <TextBlock Grid.Column="1" x:Name="Location" Text="Select a folder of pictures to get started"
+                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        <CheckBox Grid.Column="2" x:Name="Subfolders" Content="Include subfolders" VerticalAlignment="Center"/>
+        <Button Grid.Column="3" x:Name="ScanButton" Classes="accent">Scan folder</Button>
+      </Grid>
+    </Border>
+    <ContentControl x:Name="Page" Grid.Row="2" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+    <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+      <TextBlock x:Name="Status" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Classes="secondary"/>
+      <ProgressBar x:Name="Progress" Grid.Column="1" Width="112" Height="5" IsVisible="False"/>
+      <Button x:Name="StopButton" Grid.Column="2" IsVisible="False">Stop</Button>
+    </Grid>
+  </Grid>
+</Window>
