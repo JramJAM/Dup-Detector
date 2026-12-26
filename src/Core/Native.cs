@@ -9,7 +9,7 @@ internal readonly record struct FileId(ulong Volume, ulong Number);
 // Do not fall back to a copy followed by a delete on a volume boundary.
 // On Windows rename the actual file opened for comparison. On Linux rename
 // relative to verified directory descriptors, never replacing a destination.
-internal static class Native
+internal static partial class Native
 {
     private const uint OpenReparsePoint = 0x00200000;
     private const uint BackupSemantics = 0x02000000;
@@ -59,7 +59,8 @@ internal static class Native
             // Coordinate independent app instances even for opposite keep rules.
             if (OperatingSystem.IsLinux() && flock(Fd(h), (forRename ? 2 : 1) | 4) != 0)
                 throw Error(path); // LOCK_EX or LOCK_SH, always LOCK_NB
-            return new FileStream(h, FileAccess.Read, 4096);
+            // Every verification pass must read fresh bytes, including small files.
+            return new FileStream(h, FileAccess.Read, 1);
         }
         catch { h.Dispose(); throw; }
     }
@@ -123,6 +124,19 @@ internal static class Native
     private static string LongPath(string path) =>
         path.StartsWith(@"\\") ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
 
+    internal static string ResolvedPath(SafeFileHandle handle)
+    {
+        var buffer = new System.Text.StringBuilder(512);
+        uint length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Capacity, 0);
+        if (length >= buffer.Capacity)
+        {
+            buffer.EnsureCapacity(checked((int)length + 1));
+            length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Capacity, 0);
+        }
+        if (length == 0 || length >= buffer.Capacity) throw Error("chosen folder");
+        return buffer.ToString();
+    }
+
     private static IOException Error(string path) =>
         new($"{new Win32Exception(Marshal.GetLastPInvokeError()).Message} ({path})");
 
@@ -150,8 +164,11 @@ internal static class Native
     {
         [FieldOffset(0)] public uint Mask;
         [FieldOffset(16)] public uint Links;
+        [FieldOffset(20)] public uint Owner;
         [FieldOffset(28)] public ushort Mode;
         [FieldOffset(32)] public ulong Inode;
+        [FieldOffset(96)] public long ChangeSeconds;
+        [FieldOffset(104)] public uint ChangeNanoseconds;
         [FieldOffset(136)] public uint DeviceMajor;
         [FieldOffset(140)] public uint DeviceMinor;
     }
@@ -162,6 +179,10 @@ internal static class Native
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetFileInformationByHandle(SafeFileHandle file, out WinInfo info);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, System.Text.StringBuilder path,
+        uint capacity, uint flags);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool SetFileInformationByHandle(SafeFileHandle file, int kind, nint buffer, int length);

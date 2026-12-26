@@ -4,7 +4,7 @@
 
 JAM Dup Detector finds identical image files, even when their names are different. It compares file sizes, checks the contents and verifies every matching byte. An edit, a resize or even a change to the information stored inside a picture makes it a different file.
 
-You can review the matches yourself or let the app move extra copies automatically. **Recovery keeps the moved files on the same drive. It does not free disk space.** The app has no permanent delete option.
+You can review matches yourself or let the app clean up extra copies automatically. **Move to Recovery** is the default. It keeps the files on the same drive for easy restore, so it uses the same disk space. **Delete permanently** removes the selected files without sending them to Recovery or the system trash. The app cannot undo permanent deletion.
 
 ## Getting Started
 
@@ -23,12 +23,17 @@ Each group contains identical files. Choose a group on the left to see its pictu
 
 ![Review showing three identical landscape images with one protected copy and two checked copies](docs/screenshots/review.png)
 
-- **Keeping** marks the protected copy. Select **Keep this** on another file to protect that one instead. Check the **Move** boxes again after switching.
-- Clear **Move** on any additional copies you want to leave in place.
+- **Keeping** marks the protected copy. Choose **Keep this** on another file to protect it instead. Check the **Select** boxes again after switching.
+- Clear **Select** on any additional copies you want to leave in place.
 - **Skip group** clears every check in that group. **Select extras** checks all copies except the protected one.
 - To start over with one rule, choose **Oldest modified**, **Newest modified** or **Shortest path**, then select **Apply to all**. This resets all groups, including those you skipped. The first scan favors the oldest modification time. A tie goes to the first full path in character order.
 
-**Review moves** shows the total size and the files to keep and move across all groups. Check the list, then choose **Move to Recovery** or **Cancel**. The app checks the files again before moving each copy. Scan again to see what remains.
+After choosing files, pick the action at the bottom of the window. The count and size cover all groups.
+
+- For a reversible cleanup, leave **Move to Recovery** selected. Choose **Review moves**. Check the list, then choose **Move to Recovery** or **Cancel**.
+- For permanent removal, choose **Delete permanently**, then **Review deletions**. Check every **KEEP** and **DELETE** entry. Choose **Continue**, check the folder and total once more, and tick the acknowledgement only if you accept permanent loss. The final **Delete permanently** button applies to this selection once.
+
+The app rechecks each pair before acting. If a move fails, the app never switches to permanent deletion. Scan again to see what remains.
 
 ### Run automatic cleanup
 
@@ -36,13 +41,18 @@ Select **Automatic**, check the folder and subfolder setting, and choose which c
 
 ![Automatic cleanup with the newest copy protected and a repeating schedule selected](docs/screenshots/automatic.png)
 
-Choose **Run once** or repeat every minute, 5 minutes, 15 minutes or hour. Select **Start automatic cleanup**, check the full folder location and settings, then select **Start now**. Each scan protects one copy in every group and moves the others without asking again. The next interval starts after the previous pass finishes.
+Choose **Run once** or repeat after 1, 5, 15 or 60 minutes. Under **Extra copies**, choose what happens to every exact match except the protected copy.
 
-**Stop** cancels pending work. Moves already completed stay in Recovery. Closing the app also ends the schedule. It never starts scanning at sign-in.
+- **Move to Recovery** — Select **Start automatic cleanup**, check the folder and settings, then select **Start now**.
+- **Delete permanently** — Select **Review automatic deletion**. Check the folder, subfolder setting, keep rule and schedule. Choose **Continue**, read the warning, tick the acknowledgement and select **Delete permanently**. This also applies to new matches found on later scans during this run. For example, with **Newest modified**, a new copy can cause the previous keeper to be deleted.
+
+The first scan starts immediately. There are no prompts for individual pictures. The repeat interval starts after each pass finishes. A new folder or a new run defaults to Recovery and needs fresh permission for permanent deletion.
+
+**Stop** cancels pending work. Completed moves stay in Recovery and completed deletions are permanent. Closing the app also ends the schedule. It never starts scanning at sign-in.
 
 ### Restore pictures
 
-Choose the **same starting folder** used for cleanup, even if the pictures were in subfolders. Select **Recovery**, check individual entries or choose **Select all**, then select **Restore selected**. This works after closing and reopening the app.
+Only files moved to Recovery can be restored. Choose the **same starting folder** used for cleanup, even if the pictures were in subfolders. Select **Recovery**, check individual entries or choose **Select all**, then select **Restore selected**. This works after closing and reopening the app.
 
 ![Recovery showing two selected sample files and the Restore selected button](docs/screenshots/recovery.png)
 
@@ -73,9 +83,10 @@ Keep the entire portable **JAM Dup Detector** folder together, including its low
 
 - **No matches** — Check the starting folder and **Include subfolders**. Pictures that look alike can have different file contents.
 - **Files skipped** — Open **Activity**. Close programs editing or locking the pictures and scan again. Links, junctions, hard links, unreadable files and unrecognized image headers are skipped.
-- **A move failed** — Check access to both the original folder and Recovery. Files that have changed since the scan need a new scan. Cross-drive moves are skipped.
+- **A move or deletion failed** — Check folder permissions. Close other programs working on the pictures and scan again. Cross-drive moves are skipped. On Linux, permanent deletion needs support for private temporary folders and safe file renaming. A shared Windows drive may lack this support.
+- **Linux stopped unexpectedly during deletion** — A hidden folder starting with `.jam-dup-pending-` may still contain a picture beside its original location. Check its contents and move the picture back manually if needed. Scans skip these temporary folders.
 - **Recovery looks empty** — Select the original starting folder, then select **Recovery** again. Check **Activity** for access problems.
-- **Free space stayed the same** — The displayed size is the total size of selected or moved files. Recovery still holds their contents.
+- **Free space stayed the same** — Recovery still holds moved files. Size totals count file contents, and actual free space can differ.
 
 ---
 

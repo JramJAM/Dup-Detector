@@ -2,6 +2,22 @@ namespace DupDetector.Core;
 
 public static partial class Engine
 {
+    public static Action PinFolder(string root)
+    {
+        string folder = Paths.Root(root);
+        FileId Current()
+        {
+            using var paths = new Paths();
+            return Native.DirectoryId(paths.Hold(folder));
+        }
+        var original = Current();
+        return () =>
+        {
+            if (Current() != original)
+                throw new IOException("The chosen folder was replaced. Select the folder again.");
+        };
+    }
+
     public static RecoveryResult ListRecovery(string root, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -30,21 +46,32 @@ public static partial class Engine
     }
 
     public static ChangeResult Move(string root, IReadOnlyList<Plan> plans,
-        Action<string>? progress, CancellationToken token)
+        Action<string>? progress, CancellationToken token) =>
+        RemoveDuplicates(root, plans, progress, token, permanent: false);
+
+    public static ChangeResult DeletePermanently(string root, IReadOnlyList<Plan> plans,
+        Action<string>? progress, CancellationToken token) =>
+        RemoveDuplicates(root, plans, progress, token, permanent: true);
+
+    private static ChangeResult RemoveDuplicates(string root, IReadOnlyList<Plan> plans,
+        Action<string>? progress, CancellationToken token, bool permanent)
     {
+        if (token.IsCancellationRequested) return new(0, 0, [], true);
+        plans = plans.Select(p => new Plan(p.Keeper, p.Targets.ToArray())).ToArray();
         var protectedPaths = plans.Select(plan => plan.Keeper.Path).ToHashSet(Paths.Comparer);
         var protectedIds = plans.Select(plan => plan.Keeper.Id).OfType<FileId>().ToHashSet();
         string batch = Guid.NewGuid().ToString("N");
         var changes = plans.SelectMany(plan => plan.Targets, (plan, target) => (plan.Keeper, Target: target));
 
-        return Apply(root, changes, item => item.Target.Path, (folder, item) =>
+        var warnings = new List<string>();
+        var result = Apply(root, changes, item => item.Target.Path, (folder, item) =>
         {
             var (keeper, target) = item;
             Paths.Relative(folder, keeper.Path);
             string relative = Paths.Relative(folder, target.Path);
             if (protectedPaths.Contains(target.Path) || (target.Id.HasValue && protectedIds.Contains(target.Id.Value)))
-                throw new IOException("A selected keeper cannot be moved.");
-            if (keeper.Bytes != target.Bytes || keeper.Digest != target.Digest)
+                throw new IOException("A selected keeper cannot be removed.");
+            if (keeper.Id == null || target.Id == null || keeper.Bytes != target.Bytes || keeper.Digest != target.Digest)
                 throw new IOException("Files were not scanned as a matching pair.");
 
             using var paths = new Paths();
@@ -55,9 +82,28 @@ public static partial class Engine
             var keptId = Native.Identity(keptFile.SafeFileHandle);
             var movedId = Native.Identity(movedFile.SafeFileHandle);
             if (keptId == movedId || protectedIds.Contains(movedId))
-                throw new IOException("A selected keeper cannot be moved.");
-            var digest = Compare(keeper, keptFile, target, movedFile, true, token);
-            if (digest != keeper.Digest) throw new IOException("Contents changed since the scan.");
+                throw new IOException("A selected keeper cannot be removed.");
+
+            void Verify()
+            {
+                var keeperStamp = Native.ChangeStamp(keptFile.SafeFileHandle);
+                var targetStamp = Native.ChangeStamp(movedFile.SafeFileHandle);
+                keptFile.Position = movedFile.Position = 0;
+                var digest = Compare(keeper, keptFile, target, movedFile, true, token);
+                paths.Validate();
+                if (digest != keeper.Digest || Native.ChangeStamp(keptFile.SafeFileHandle) != keeperStamp ||
+                    Native.ChangeStamp(movedFile.SafeFileHandle) != targetStamp)
+                    throw new IOException("Contents changed since the scan.");
+                Native.CheckPath(keptDir, keeper.Path, keptId);
+                token.ThrowIfCancellationRequested();
+            }
+
+            Verify();
+            if (permanent)
+            {
+                Native.Delete(movedFile, source, target.Path, movedId, Verify, warnings);
+                return target.Bytes;
+            }
 
             token.ThrowIfCancellationRequested();
             string output = Path.Combine(folder, Paths.Vault, batch, relative);
@@ -68,7 +114,8 @@ public static partial class Engine
             token.ThrowIfCancellationRequested();
             Native.Rename(movedFile, source, destination, target.Path, output, movedId);
             return target.Bytes;
-        }, "Moving to recovery", progress, token);
+        }, permanent ? "Deleting permanently" : "Moving to recovery", progress, token);
+        return warnings.Count == 0 ? result : result with { Issues = [.. result.Issues, .. warnings] };
     }
 
     public static ChangeResult Restore(string root, IReadOnlyList<SavedPhoto> items,

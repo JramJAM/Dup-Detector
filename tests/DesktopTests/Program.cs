@@ -106,6 +106,32 @@ internal static class Program
             Click(text, life.Windows.Single(d => d != w && d.IsVisible));
             await Task.Delay(180);
         }
+        ComboBox ActionSelector() => w.GetVisualDescendants().OfType<ComboBox>()
+            .Single(c => c.Items.Cast<string>().Contains("Delete permanently"));
+        async Task Confirm(bool automatic, bool cancel)
+        {
+            var choice = ActionSelector();
+            Require(choice.SelectedIndex == 0, "Recovery is the default action");
+            choice.SelectedIndex = 1;
+            await Task.Delay(120);
+            Click(automatic ? "Review automatic deletion" : "Review deletions");
+            await Accept("Continue");
+            await Wait(() => life.Windows.Any(d => d.Title == "Confirm permanent deletion"));
+            var dialog = life.Windows.Single(d => d.Title == "Confirm permanent deletion");
+            var controls = dialog.GetVisualDescendants().ToArray();
+            var detail = controls.OfType<TextBox>().Single().Text!;
+            Require(detail.Contains(root) && detail.Contains(automatic ? "Every minute" : "Run once")
+                && detail.Contains(automatic ? "Newest modified" : "Manual selection"), "confirmation scope");
+            var delete = controls.OfType<Button>().Single(b => b.Content as string == "Delete permanently");
+            Require(!delete.IsEnabled, "permanent deletion requires consent");
+            if (!cancel)
+            {
+                controls.OfType<CheckBox>().Single().IsChecked = true;
+                Require(delete.IsEnabled, "explicit consent enables confirmation");
+            }
+            await Accept(cancel ? "Cancel" : "Delete permanently");
+            if (cancel) Require(!w.Busy && ActionSelector().SelectedIndex == 0, "cancel clears consent");
+        }
         await Wait(() => w.IsVisible);
         Require(!w.FindControl<Button>("ScanButton")!.IsEnabled, "starts in manual mode with no folder");
         w.OpenFolder(root);
@@ -116,7 +142,7 @@ internal static class Program
         await Capture("review");
         Click("Keep this");
         await Task.Delay(180);
-        w.GetVisualDescendants().OfType<CheckBox>().Last(b => b.Content as string == "Move").IsChecked = false;
+        w.GetVisualDescendants().OfType<CheckBox>().Last(b => b.Content as string == "Select").IsChecked = false;
         var tiles = w.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("group")).ToArray();
         Require(tiles.Length == 3, "three exact groups");
         tiles[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -166,10 +192,42 @@ internal static class Program
         Make("After stop.png", 0, 11);
         await Task.Delay(800);
         Require(File.Exists(FilePath("Arrival.png")), "stopped schedule");
+        Console.WriteLine("PASS desktop review, choice, cancellation, restore, automatic repeat and stop");
+        Click("Review");
+        Click("Scan folder");
+        await Wait(() => !w.Busy);
+        await Confirm(false, true);
+        Require(File.Exists(FilePath("After stop.png")), "manual cancel keeps file");
+        await Confirm(false, false);
+        await Wait(() => !w.Busy);
+        Require(!File.Exists(FilePath("After stop.png")) && File.Exists(FilePath("Arrival.png"))
+            && Engine.ListRecovery(root, default).Items.Count == 5, "manual permanent delete");
+        Make("Repeat.png", 0, 12);
+        Click("Automatic");
+        await Task.Delay(180);
+        ActionSelector().SelectedIndex = 1;
+        w.OpenFolder(Path.Combine(root, "Camera"));
+        await Task.Delay(180);
+        Require(ActionSelector().SelectedIndex == 0, "folder change resets action");
+        w.OpenFolder(root);
+        await Task.Delay(180);
+        await Confirm(true, true);
+        Require(File.Exists(FilePath("Arrival.png")), "automatic cancel keeps file");
+        await Confirm(true, false);
+        await Wait(() => !File.Exists(FilePath("Arrival.png")));
+        Make("Later.png", 0, 13);
+        await Wait(() => !File.Exists(FilePath("Repeat.png")));
+        Click("Stop");
+        await Wait(() => !w.Busy);
+        Require(ActionSelector().SelectedIndex == 0, "stop resets automatic action");
+        Make("Untouched.png", 0, 14);
+        await Task.Delay(800);
+        Require(File.Exists(FilePath("Later.png")) && File.Exists(FilePath("Untouched.png"))
+            && Engine.ListRecovery(root, default).Items.Count == 5, "permanent repeat stops, Recovery intact");
         Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
         await Task.Delay(250);
         Require(w.ActualThemeVariant == ThemeVariant.Light, "live theme change");
-        Console.WriteLine("PASS desktop review, choice, cancellation, restore, automatic repeat, stop and theme");
+        Console.WriteLine("PASS desktop permanent opt-in, cancellation, manual, automatic repeat, stop, reset and theme");
     }
 
     private static void Require(bool ok, string label)

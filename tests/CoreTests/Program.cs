@@ -26,6 +26,19 @@ try
         Check(Engine.Scan(scratch.FullName, true, null, default).ImageCount == 1, "skip nested recovery");
     });
 
+    Run("automatic session refuses a replacement folder at the same path", () =>
+    {
+        var verify = Engine.PinFolder(root);
+        verify();
+        Directory.Move(root, root + "-original");
+        Directory.CreateDirectory(root);
+        var newPhoto = Write("new.png");
+        bool blocked = false;
+        try { verify(); }
+        catch (IOException) { blocked = true; }
+        Check(blocked && IsRed(newPhoto), "folder identity changed");
+    });
+
     Run("recursive scope, exact bytes and keeper rules", () =>
     {
         var first = Write("long name.png", 0);
@@ -84,6 +97,62 @@ try
         Check(Scan().Groups.Single().Files.Count == 4, "restore across batches");
     });
 
+    Run("permanent deletion respects manual selection and skipped groups", () =>
+    {
+        var keeper = Write("chosen.png", 1);
+        var target = Write("album/selected.png", 2);
+        var unselected = Write("unselected.png");
+        var skipped = Write("skipped.png", 0, similar);
+        var other = Write("another.png", 0, similar);
+        var group = Scan().Groups.Single(g => g.Files.Count == 3);
+        var plan = new Plan(group.Files.Single(p => p.Path == keeper), [group.Files.Single(p => p.Path == target)]);
+        CheckSuccess(Engine.DeletePermanently(root, [plan], null, default), 1);
+        Check(!File.Exists(target) && IsRed(keeper) && IsRed(unselected), "only selected copy deleted");
+        Check(new[] { skipped, other }.All(path => File.ReadAllBytes(path).SequenceEqual(similar)), "skipped group");
+        CheckNoRecovery();
+    });
+
+    Run("automatic permanent deletion repeats safely and handles new arrivals", () =>
+    {
+        var first = Write("first.png");
+        var second = Write("album/second.png", 1);
+        var newest = Write("newest.png", 2);
+        var unique = Write("unique.png", 0, similar);
+        CheckSuccess(Auto(permanent: true), 2);
+        Check(!File.Exists(first) && !File.Exists(second) && IsRed(newest), "newest retained");
+        CheckSuccess(Auto(permanent: true), 0);
+        var later = Write("later.png", 3);
+        CheckSuccess(Auto(permanent: true), 1);
+        CheckSuccess(Auto(permanent: true), 0);
+        Check(!File.Exists(newest) && IsRed(later) && File.ReadAllBytes(unique).SequenceEqual(similar),
+            "newest rule reapplied to current images");
+        CheckNoRecovery();
+    });
+
+    Run("permanent deletion cannot target or empty existing recovery", () =>
+    {
+        var plan = Pair();
+        CheckSuccess(Move(plan), 1);
+        var saved = Recovery().Single();
+        // Preserve the original identity and timestamps so the location itself must be rejected.
+        var forged = plan.Targets.Single() with { Path = saved.Path };
+        CheckRejected(Engine.DeletePermanently(root, [new Plan(plan.Keeper, [forged])], null, default));
+        var extra = Write("later.png", -1);
+        CheckSuccess(Auto(permanent: true), 1);
+        Check(!File.Exists(extra) && IsRed(plan.Keeper.Path) && IsRed(saved.Path), "recovery preserved");
+        CheckSuccess(Engine.Restore(root, Recovery(), null, default), 1);
+        Check(IsRed(saved.OriginalPath), "recovery still usable");
+    });
+
+    Run("failed recovery write never falls back to permanent deletion", () =>
+    {
+        var plan = Pair();
+        var obstacle = Write(".jam-dup-recovery", bytes: similar);
+        CheckRejected(Move(plan));
+        Check(IsRed(plan.Keeper.Path) && IsRed(plan.Targets.Single().Path), "no fallback");
+        Check(File.ReadAllBytes(obstacle).SequenceEqual(similar), "obstruction unchanged");
+    });
+
     foreach (var keeper in new[] { true, false })
     {
         Run("same-size replacement of " + (keeper ? "keeper" : "target"), () =>
@@ -92,7 +161,7 @@ try
             var changed = keeper ? plan.Keeper : plan.Targets.Single();
             File.WriteAllBytes(changed.Path, similar);
             File.SetLastWriteTimeUtc(changed.Path, changed.ModifiedUtc);
-            CheckRejected(Move(plan));
+            CheckBothRejected(plan);
             Check(Recovery().Count == 0 && File.Exists(plan.Keeper.Path) && File.Exists(plan.Targets.Single().Path),
                 "changed pair must survive");
         });
@@ -101,20 +170,22 @@ try
     Run("missing keeper and keeper selected for removal", () =>
     {
         var plan = Pair();
-        CheckRejected(Move(new(plan.Keeper, [plan.Keeper])));
+        CheckBothRejected(new(plan.Keeper, [plan.Keeper]));
         Check(IsRed(plan.Keeper.Path), "keeper protected");
         File.Delete(plan.Keeper.Path);
-        CheckRejected(Move(plan));
+        CheckBothRejected(plan);
         Check(IsRed(plan.Targets.Single().Path), "last copy protected");
     });
 
     Run("outside target and forged restore path", () =>
     {
         var plan = Pair();
-        var outside = Write("../outside.png");
+        var outside = Path.Combine(scratch.FullName, "outside.png");
+        File.Move(plan.Targets.Single().Path, outside);
         var external = plan.Targets.Single() with { Path = outside };
-        CheckRejected(Move(new(plan.Keeper, [external])));
+        CheckBothRejected(new(plan.Keeper, [external]));
         Check(IsRed(outside), "outside target untouched");
+        File.Move(outside, plan.Targets.Single().Path);
         CheckSuccess(Move(plan), 1);
         var saved = Recovery().Single();
         var escaped = Path.Combine(scratch.FullName, "escaped.png");
@@ -134,6 +205,9 @@ try
         catch (OperationCanceledException) { }
         var move = Engine.Move(root, [plan], null, token);
         Check(move.Cancelled && move.Count == 0 && IsRed(plan.Targets.Single().Path), "cancelled move");
+        var delete = Engine.DeletePermanently(root, [plan], null, token);
+        Check(delete.Cancelled && delete.Count == 0 && delete.Bytes == 0 && IsRed(plan.Targets.Single().Path),
+            "cancelled deletion");
         CheckSuccess(Move(plan), 1);
         var saved = Recovery();
         var restore = Engine.Restore(root, saved, null, token);
@@ -159,6 +233,22 @@ try
         Check(targets.All(IsRed), "all files recovered");
     });
 
+    Run("stop permanent deletion after the first copy", () =>
+    {
+        var keeper = Write("keeper.png");
+        var targets = new[] { Write("b.png", 1), Write("c.png", 2), Write("d.png", 3) };
+        var group = Scan().Groups.Single();
+        var plan = new Plan(group.Keeper(KeepRule.Oldest), group.Files.Where(p => p.Path != keeper).ToArray());
+        using var stop = new CancellationTokenSource();
+        var result = Engine.DeletePermanently(root, [plan], _ =>
+        {
+            if (targets.Any(p => !File.Exists(p))) stop.Cancel();
+        }, stop.Token);
+        Check(result.Cancelled && result.Count == 1 && result.Bytes == red.Length, "accurate partial count");
+        Check(IsRed(keeper) && targets.Count(File.Exists) == 2, "pending targets untouched");
+        CheckNoRecovery();
+    });
+
     Run("unreadable file", () =>
     {
         var plan = Pair();
@@ -167,7 +257,7 @@ try
         {
             var scan = Scan();
             Check(scan.Groups.Count == 0 && scan.Issues.Count > 0, "locked file reported");
-            CheckRejected(Move(plan));
+            CheckBothRejected(plan);
         }
         if (OperatingSystem.IsWindows())
         {
@@ -197,6 +287,7 @@ try
         var plan = Pair();
         var other = plan.Targets.Single();
         CheckRejected(Engine.Move(root, [plan, new Plan(other, [plan.Keeper])], null, default));
+        CheckRejected(Engine.DeletePermanently(root, [plan, new Plan(other, [plan.Keeper])], null, default));
         Check(IsRed(other.Path) && IsRed(plan.Keeper.Path), "both keepers protected");
     });
 
@@ -207,7 +298,7 @@ try
         var alias = Path.Combine(root, "hardlink.png");
         CreateLink(alias, target.Path, true);
         Check(Scan().Groups.Count == 0, "linked files excluded");
-        CheckRejected(Move(plan));
+        CheckBothRejected(plan);
         Check(IsRed(alias) && IsRed(target.Path), "hard links preserved");
     });
 
@@ -233,18 +324,17 @@ try
         var original = Write("alias/photo.png", 1);
         var group = Scan().Groups.Single();
         var plan = new Plan(group.Keeper(KeepRule.Oldest), [group.Files.Single(p => p.Path == original)]);
-        File.Delete(original);
         var link = Path.Combine(root, "alias");
-        Directory.Delete(link);
-        var outside = Write("../elsewhere/photo.png", 1);
-        var dest = Path.GetDirectoryName(outside)!;
+        var dest = Path.Combine(scratch.FullName, "elsewhere");
+        Directory.Move(link, dest);
+        var outside = Path.Combine(dest, "photo.png");
         CreateLink(link, dest);
         if (!OperatingSystem.IsWindows())
             File.CreateSymbolicLink(Path.Combine(root, "linked.png"), outside);
         try
         {
             Check(Scan().Groups.Count == 0 && Scan().ImageCount == 1, "linked directory excluded");
-            CheckRejected(Move(plan));
+            CheckBothRejected(plan);
             Check(IsRed(outside), "linked file untouched");
         }
         finally { Directory.Delete(link); }
@@ -262,7 +352,7 @@ static void CreateLink(string link, string dest, bool hard = false)
     }
     var info = new ProcessStartInfo(OperatingSystem.IsWindows() ? "powershell.exe" : "ln")
     {
-        UseShellExecute = false, CreateNoWindow = true
+        UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true
     };
     if (OperatingSystem.IsWindows())
     {
@@ -279,6 +369,8 @@ static void CreateLink(string link, string dest, bool hard = false)
         info.ArgumentList.Add(link);
     }
     using var process = Process.Start(info)!;
+    // Native tools may include the temporary profile path in diagnostics.
+    process.StandardError.ReadToEnd();
     process.WaitForExit();
     Check(process.ExitCode == 0, "link creation");
 }
@@ -315,19 +407,31 @@ Plan Pair()
     return new(keeper, group.Files.Where(p => p != keeper).ToArray());
 }
 
-ChangeResult Auto()
+ChangeResult Auto(bool permanent = false)
 {
     var plans = Scan().Groups.Select(g =>
     {
         var keeper = g.Keeper(KeepRule.Newest);
         return new Plan(keeper, g.Files.Where(p => p != keeper).ToArray());
     }).ToArray();
-    return Engine.Move(root, plans, null, default);
+    return permanent ? Engine.DeletePermanently(root, plans, null, default) : Engine.Move(root, plans, null, default);
+}
+
+void CheckNoRecovery()
+{
+    Check(!Path.Exists(Path.Combine(root, ".jam-dup-recovery")) && Recovery().Count == 0,
+        "permanent deletion must not create recovery files");
+}
+
+void CheckBothRejected(Plan plan)
+{
+    CheckRejected(Move(plan));
+    CheckRejected(Engine.DeletePermanently(root, [plan], null, default));
 }
 
 void CheckSuccess(ChangeResult result, int count) =>
     Check(!result.Cancelled && result.Count == count && result.Bytes == count * red.Length && result.Issues.Count == 0,
-        $"expected {count} changes, got {result.Count} ({result.Bytes} bytes) {string.Join(", ", result.Issues)}");
+        $"expected {count} changes, got {result.Count} ({result.Bytes} bytes), {result.Issues.Count} issues");
 
 static void CheckRejected(ChangeResult result) =>
     Check(result.Count == 0 && result.Bytes == 0 && result.Issues.Count > 0, "expected rejection with issue");

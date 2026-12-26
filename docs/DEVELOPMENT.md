@@ -34,4 +34,8 @@ The scanner checks common image extensions and headers, groups by length, then u
 
 Each recovery batch uses a random directory and the original relative paths. The engine stores no manifest, database or absolute original paths on disk. Restore refuses occupied output paths. Avoid concurrent edits during cleanup. Linux file locking is advisory, and another program can ignore it.
 
+Permanent deletion has its own confirmation and engine entry point. Permission lasts only for the confirmed plan or running automatic session. Repeated passes check the selected directory identity before scanning and before cleanup. A failed Recovery operation cannot enter this code path.
+
+Windows sets the deletion disposition on the verified file handle. Linux moves one entry at a time to a private directory beside its source and verifies the staged file, keeper and parent directories again before removing the entry. On failure it attempts a non-overwriting rollback. Abrupt termination or a conflicting new file can leave the staged picture in a reserved hidden folder. Never delete those folders during tests or maintenance without first checking the contents.
+
 Keep all review and activity details local to the running window. Never add private pictures, path lists, logs, real scan results or test profiles to version control. Use generated fixtures for tests and manual captures.

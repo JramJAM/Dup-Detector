@@ -24,16 +24,25 @@ internal sealed partial class MainWindow
         rule.SelectionChanged += (_, _) => autoRule = (KeepRule)rule.SelectedIndex;
         var repeat = Select(Frequencies, frequency, "How often to scan");
         repeat.SelectionChanged += (_, _) => frequency = repeat.SelectedIndex;
-        var start = Btn("Start automatic cleanup", StartAuto, true);
+        var action = CleanupAction();
+        var actionHint = Label("Keep moved files available for restore.", 13, false, "secondary");
+        var start = Btn("Start automatic cleanup", () => StartAuto(action), true);
+        action.SelectionChanged += (_, _) =>
+        {
+            bool delete = action.SelectedIndex == 1;
+            actionHint.Text = delete ? "Permanent loss. No Recovery or trash." : "Keep moved files available for restore.";
+            start.Content = delete ? "Review automatic deletion" : "Start automatic cleanup";
+        };
         start.IsEnabled = root.Length > 0;
         autoTotals = Label(autoSummary, 14, true, "highlight");
-        var content = Down(18,
+        var content = Down(13,
             Label("Automatic cleanup", 24, true),
-            Label("Each scan protects one copy of every exact match and moves the others to Recovery. Manual selections and skipped groups do not apply.", 15),
+            Label("Each scan protects one copy of every exact match. Your action applies to all other copies, including groups skipped during review.", 15),
             Card(Cols("*,Auto", Down(3, Label("Keep one copy", 15, true),
                 Label("If two copies tie, the first full path in character order wins.", 13, false, "secondary")), rule)),
             Card(Cols("*,Auto", Down(3, Label("Schedule", 15, true),
                 Label("Repeats start after the previous scan finishes.", 13, false, "secondary")), repeat)),
+            Card(Cols("*,Auto", Down(3, Label("Extra copies", 15, true), actionHint), action)),
             Label("Starts immediately after confirmation. Use Stop at any time. Closing the app ends the schedule. Nothing runs at sign-in.", 14, false, "secondary"),
             start, autoTotals);
         content.MaxWidth = 705;
@@ -41,13 +50,32 @@ internal sealed partial class MainWindow
         return Card(new ScrollViewer { Content = content });
     }
 
-    private async void StartAuto()
+    private async void StartAuto(ComboBox action)
     {
         if (Busy || root.Length == 0) return;
+        bool permanent = action.SelectedIndex == 1;
         bool deep = Subfolders.IsChecked == true;
         int interval = Minutes[frequency];
         var rule = autoRule;
-        if (!await Dialog("Start automatic cleanup?",
+        Action verifyFolder;
+        try { verifyFolder = Engine.PinFolder(root); }
+        catch (Exception)
+        {
+            action.SelectedIndex = 0;
+            Log("Cannot verify the selected folder. Check its permissions and choose it again.");
+            return;
+        }
+        if (permanent)
+        {
+            string scope = $"Automatic • Keep {Rules[(int)rule]} • Permanently delete all other exact copies.";
+            string schedule = Frequencies[frequency] + (interval == 0 ? "" : " until stopped, including future matches.");
+            bool approved = await Dialog("Review automatic deletion",
+                "This ignores all manual choices and skipped groups. Once confirmed, each scan permanently deletes extra copies without further prompts.",
+                [root, deep ? "Including subfolders" : "This folder only", scope, schedule], "Continue")
+                && await ConfirmDeletion(scope, schedule, deep);
+            if (!approved) { action.SelectedIndex = 0; return; }
+        }
+        else if (!await Dialog("Start automatic cleanup?",
             "All extra copies of exact matches will move to Recovery without further prompts. This ignores your manual choices. Stop cancels pending work.",
             [root, deep ? "Including subfolders" : "This folder only", $"Keep • {Rules[(int)rule]}",
              Frequencies[frequency], "Recovery keeps files on the same drive until you restore or manage them yourself."],
@@ -55,31 +83,34 @@ internal sealed partial class MainWindow
         Run(async token =>
         {
             ResetReview();
-            autoTotals!.Text = "Automatic cleanup is running.";
+            autoTotals!.Text = permanent ? "Permanent deletion is running." : "Automatic cleanup is running.";
             await StopPreviews();
             int cycle = 0;
-            long moved = 0, bytes = 0;
+            long total = 0, bytes = 0;
+            string outcome = permanent ? "permanently deleted" : "moved to Recovery";
             do
             {
                 cycle++;
                 Tell($"Automatic scan {cycle:N0} running…");
                 var result = await Task.Run(() =>
                 {
+                    verifyFolder();
                     var found = Engine.Scan(root, deep, Reporter(token), token);
                     var plans = found.Groups.Select(g =>
                     {
                         var keeper = g.Keeper(rule);
                         return new Plan(keeper, g.Files.Where(f => f != keeper).ToArray());
                     }).ToArray();
-                    var changed = Engine.Move(root, plans, Reporter(token), token);
+                    verifyFolder();
+                    var changed = ApplySelection(plans, permanent, token);
                     return (found, changed);
                 });
                 var (found, changed) = result;
-                moved += changed.Count;
+                total += changed.Count;
                 bytes += changed.Bytes;
-                autoSummary = $"{cycle:N0} scan(s)   •   {moved:N0} files moved to Recovery   •   {Size(bytes)} total";
+                autoSummary = $"{cycle:N0} scan(s)   •   {total:N0} files {outcome}   •   {Size(bytes)} total";
                 autoTotals.Text = autoSummary;
-                Log($"Scan {cycle:N0}   •   {found.ImageCount:N0} images   •   {Outcome(changed, "Moved")}",
+                Log($"Scan {cycle:N0}   •   {found.ImageCount:N0} images   •   {Outcome(changed, permanent ? "Permanently deleted" : "Moved")}",
                     [..found.Issues, ..changed.Issues]);
                 if (interval == 0 || token.IsCancellationRequested) break;
                 var delay = TestInterval ?? TimeSpan.FromMinutes(interval);

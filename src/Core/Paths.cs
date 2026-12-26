@@ -18,6 +18,12 @@ internal sealed class Paths : IDisposable
         if (OperatingSystem.IsWindows() && (full.StartsWith(@"\\?\") || full.StartsWith(@"\\.\")))
             throw new IOException("Please choose a normal folder path.");
         RejectVault(full);
+        if (OperatingSystem.IsWindows())
+        {
+            // A manually entered DOS short name can hide a reserved ancestor.
+            using var paths = new Paths();
+            RejectVault(Native.ResolvedPath(paths.Hold(full)));
+        }
         return full;
     }
 
@@ -27,8 +33,11 @@ internal sealed class Paths : IDisposable
             if (IsVault(part)) throw new IOException("Recovery folders cannot be scanned or used as originals.");
     }
 
+    internal const string PendingPrefix = ".jam-dup-pending-";
     internal static bool IsVault(string name) =>
-        name.TrimEnd(' ', '.').Equals(Vault, StringComparison.OrdinalIgnoreCase);
+        name.TrimEnd(' ', '.').Equals(Vault, StringComparison.OrdinalIgnoreCase) ||
+        (name.StartsWith(PendingPrefix, StringComparison.OrdinalIgnoreCase) &&
+            Guid.TryParseExact(name[PendingPrefix.Length..], "N", out _));
 
     internal static string Relative(string root, string path, bool inRecovery = false)
     {
@@ -64,6 +73,16 @@ internal sealed class Paths : IDisposable
         handle = Native.DirectoryHandle(directory, parentHandle, create);
         directories.Add(directory, handle);
         return handle;
+    }
+
+    internal void Validate()
+    {
+        // Linux keeps an open directory usable even when its name has changed.
+        if (!OperatingSystem.IsLinux()) return;
+        using var fresh = new Paths();
+        foreach (var (path, original) in directories)
+            if (Native.DirectoryId(fresh.Hold(path)) != Native.DirectoryId(original))
+                throw new IOException($"Directory changed ({path})");
     }
 
     public void Dispose()

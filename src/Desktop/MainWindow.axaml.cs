@@ -21,6 +21,7 @@ internal sealed partial class MainWindow : Window
     private string lastStatus = "";
     private readonly Button[] tabs;
     private static readonly string[] Rules = ["Oldest modified", "Newest modified", "Shortest path"];
+    private static ComboBox CleanupAction() => Select(["Move to Recovery", "Delete permanently"], 0, "Action for selected duplicates");
     internal bool Busy => job != null;
 
     public MainWindow()
@@ -153,7 +154,7 @@ internal sealed partial class MainWindow : Window
         job = source;
         LockControls();
         try { await action(source.Token); }
-        catch (OperationCanceledException) { Log("Stopped. Any files already moved remain in Recovery."); }
+        catch (OperationCanceledException) { Log("Stopped. Completed actions remain in effect."); }
         catch (Exception) { Log("Could not finish. Check folder access, then scan again."); }
         finally
         {
@@ -190,7 +191,13 @@ internal sealed partial class MainWindow : Window
         Log($"{found.ImageCount:N0} images scanned   •   {choices.Length:N0} matching groups", found.Issues);
     });
 
-    private async Task<bool> Dialog(string title, string message, string[] lines, string? action)
+    private Task<bool> ConfirmDeletion(string scope, string schedule, bool deep) =>
+        Dialog("Confirm permanent deletion",
+            "Deleted pictures bypass Recovery and the system trash. You cannot undo this action in the app.",
+            [root, deep ? "Including subfolders" : "This folder only", scope, schedule],
+            "Delete permanently", irreversible: true);
+
+    private async Task<bool> Dialog(string title, string message, string[] lines, string? action, bool irreversible = false)
     {
         var dialog = new Window
         {
@@ -201,7 +208,21 @@ internal sealed partial class MainWindow : Window
         close.IsCancel = true;
         var buttons = Across(10, close);
         buttons.HorizontalAlignment = HorizontalAlignment.Right;
-        if (action != null) buttons.Children.Add(Btn(action, () => dialog.Close(true), true));
+        var consent = new CheckBox { Content = "I understand these files will be permanently deleted." };
+        if (action != null)
+        {
+            var confirm = Btn(action, () =>
+            {
+                if (!irreversible || consent.IsChecked == true) dialog.Close(true);
+            }, !irreversible);
+            if (irreversible)
+            {
+                confirm.IsEnabled = false;
+                confirm.FontWeight = FontWeight.Bold;
+                consent.IsCheckedChanged += (_, _) => confirm.IsEnabled = consent.IsChecked == true;
+            }
+            buttons.Children.Add(confirm);
+        }
         var details = new TextBox
         {
             IsReadOnly = true, TextWrapping = TextWrapping.Wrap, AcceptsReturn = true,
@@ -209,7 +230,10 @@ internal sealed partial class MainWindow : Window
             VerticalContentAlignment = VerticalAlignment.Top, Padding = new Thickness(12)
         };
         AutomationProperties.SetName(details, title);
-        var body = Rows("Auto,Auto,*,Auto", Label(title, 22, true), Label(message), details, buttons);
+        var heading = Label(title, 22, true);
+        var body = irreversible
+            ? Rows("Auto,Auto,*,Auto,Auto", heading, Label(message, 15, true), details, consent, buttons)
+            : Rows("Auto,Auto,*,Auto", heading, Label(message), details, buttons);
         body.Margin = new Thickness(24);
         dialog.Content = body;
         return await dialog.ShowDialog<bool>(this);
