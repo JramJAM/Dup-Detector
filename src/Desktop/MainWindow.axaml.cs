@@ -20,7 +20,11 @@ internal sealed partial class MainWindow : Window
     private bool closing;
     private string lastStatus = "";
     private readonly Button[] tabs;
-    private static readonly string[] Rules = ["Oldest modified", "Newest modified", "Shortest path"];
+    private static readonly string[] Rules = ["Oldest modified", "Newest modified", "Shortest path", "Best quality"];
+    private static readonly string[] Formats = ["Any format", "JPEG", "PNG", "WebP", "BMP", "GIF"];
+    private bool VisualMode => MatchMode.SelectedIndex == 1;
+    private static string? Preferred(int index) => index > 0 ? Formats[index] : null;
+    private const string VisualWarning = "Visual matches are estimates. Details or metadata can differ even when pictures look alike.";
     private static ComboBox CleanupAction() => Select(["Move to Recovery", "Delete permanently"], 0, "Action for selected duplicates");
     internal bool Busy => job != null;
 
@@ -31,6 +35,14 @@ internal sealed partial class MainWindow : Window
         var logo = new Bitmap(stream);
         Icon = new WindowIcon(logo);
         Logo.Source = logo;
+        MatchMode.ItemsSource = new[] { "Exact files", "Visual matches" };
+        MatchMode.SelectedIndex = 0;
+        MatchMode.SelectionChanged += (_, _) =>
+        {
+            ResetReview();
+            Tell(VisualMode ? VisualWarning : "Exact files compares every byte. Scan again to see matches.");
+            Draw();
+        };
         tabs = [ReviewTab, AutoTab, RecoveryTab];
         for (int i = 0; i < tabs.Length; i++)
         {
@@ -68,7 +80,7 @@ internal sealed partial class MainWindow : Window
         };
         Closed += (_, _) => { ClearThumbnails(); logo.Dispose(); };
         ConfigureAppearance();
-        Tell("Only byte-for-byte matches qualify. No pictures leave your computer.");
+        Tell("Processing stays on this computer. Recovery is the default action.");
         Switch(View.Review);
     }
 
@@ -93,6 +105,7 @@ internal sealed partial class MainWindow : Window
         current = view;
         for (int i = 0; i < tabs.Length; i++) tabs[i].Classes.Set("current", (int)view == i);
         ScanButton.IsVisible = view == View.Review;
+        MatchMode.IsVisible = view != View.Recovery;
         Subfolders.IsVisible = view != View.Recovery;
         if (view == View.Recovery && root.Length > 0) LoadRecovery();
         else Draw();
@@ -112,7 +125,7 @@ internal sealed partial class MainWindow : Window
 
     private void LockControls()
     {
-        Browse.IsEnabled = Subfolders.IsEnabled = Navigation.IsEnabled = Page.IsEnabled = !Busy;
+        Browse.IsEnabled = MatchMode.IsEnabled = Subfolders.IsEnabled = Navigation.IsEnabled = Page.IsEnabled = !Busy;
         ScanButton.IsEnabled = !Busy && root.Length > 0;
         StopButton.IsVisible = Busy;
         StopButton.IsEnabled = job?.IsCancellationRequested == false;
@@ -182,13 +195,18 @@ internal sealed partial class MainWindow : Window
     {
         ResetReview();
         Draw();
-        Tell("Looking for exact matches…");
+        bool visual = VisualMode;
+        Tell(visual ? "Checking for different versions of the same picture…" : "Looking for exact matches…");
         bool deep = Subfolders.IsChecked == true;
-        var found = await Task.Run(() => Engine.Scan(root, deep, Reporter(token), token));
+        var settings = ManualSettings;
+        var found = await Task.Run(() => Engine.Scan(root, deep, Reporter(token), token, visual));
         token.ThrowIfCancellationRequested();
         scan = found;
-        choices = found.Groups.Select(g => new Choice(g, manualRule)).ToArray();
-        Log($"{found.ImageCount:N0} images scanned   •   {choices.Length:N0} matching groups", found.Issues);
+        choices = await Task.Run(() => MakeChoices(found, settings, token), token);
+        token.ThrowIfCancellationRequested();
+        string caution = visual ? "   •   Visual matches and quality are estimates. Check the selections." : "";
+        string matches = choices.Length == 1 ? "1 matching group" : $"{choices.Length:N0} matching groups";
+        Log($"{found.ImageCount:N0} images scanned   •   {matches}{caution}", found.Issues);
     });
 
     private Task<bool> ConfirmDeletion(string scope, string schedule, bool deep) =>
@@ -197,7 +215,8 @@ internal sealed partial class MainWindow : Window
             [root, deep ? "Including subfolders" : "This folder only", scope, schedule],
             "Delete permanently", irreversible: true);
 
-    private async Task<bool> Dialog(string title, string message, string[] lines, string? action, bool irreversible = false)
+    private async Task<bool> Dialog(string title, string message, string[] lines, string? action,
+        bool irreversible = false, bool acceptVisual = false)
     {
         var dialog = new Window
         {
@@ -208,14 +227,16 @@ internal sealed partial class MainWindow : Window
         close.IsCancel = true;
         var buttons = Across(10, close);
         buttons.HorizontalAlignment = HorizontalAlignment.Right;
-        var consent = new CheckBox { Content = "I understand these files will be permanently deleted." };
+        bool needsConsent = irreversible || acceptVisual;
+        var consent = new CheckBox { Content = irreversible ? "I understand these files will be permanently deleted."
+            : "I accept the risk of automatic cleanup of visual matches." };
         if (action != null)
         {
             var confirm = Btn(action, () =>
             {
-                if (!irreversible || consent.IsChecked == true) dialog.Close(true);
+                if (!needsConsent || consent.IsChecked == true) dialog.Close(true);
             }, !irreversible);
-            if (irreversible)
+            if (needsConsent)
             {
                 confirm.IsEnabled = false;
                 confirm.FontWeight = FontWeight.Bold;
@@ -231,7 +252,7 @@ internal sealed partial class MainWindow : Window
         };
         AutomationProperties.SetName(details, title);
         var heading = Label(title, 22, true);
-        var body = irreversible
+        var body = needsConsent
             ? Rows("Auto,Auto,*,Auto,Auto", heading, Label(message, 15, true), details, consent, buttons)
             : Rows("Auto,Auto,*,Auto", heading, Label(message), details, buttons);
         body.Margin = new Thickness(24);

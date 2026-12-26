@@ -30,7 +30,7 @@ internal static class Program
                 await Exercise(window, lifetime, root, args.FirstOrDefault());
                 exit = 0;
             }
-            catch (Exception e) { Console.Error.WriteLine($"FAIL desktop workflow ({e.GetType().Name})"); }
+            catch (Exception e) { Console.Error.WriteLine($"FAIL desktop workflow ({(e is TestFailure ? e.Message : e.GetType().Name)})"); }
             finally
             {
                 window.Close();
@@ -83,7 +83,7 @@ internal static class Program
         {
             var button = (owner ?? w).GetVisualDescendants().OfType<Button>()
                 .FirstOrDefault(b => b.Content as string == title && b.IsEffectivelyVisible && b.IsEffectivelyEnabled);
-            if (button == null) throw new Exception($"Button unavailable: {title}");
+            if (button == null) throw new TestFailure($"Button unavailable: {title}");
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
         async Task Wait(Func<bool> ready)
@@ -176,9 +176,10 @@ internal static class Program
         Require(Engine.Scan(root, true, null, default).ImageCount == 8, "restore");
         Click("Automatic");
         await Task.Delay(200);
-        var settings = w.GetVisualDescendants().OfType<ComboBox>().ToArray();
-        settings[0].SelectedIndex = 1;
-        settings[1].SelectedIndex = 1;
+        ComboBox Box(string option) => w.GetVisualDescendants().OfType<ComboBox>()
+            .Single(c => c.Items.Cast<string>().Contains(option));
+        Box("Newest modified").SelectedIndex = 1;
+        Box("Every minute").SelectedIndex = 1;
         await Capture("automatic");
         Click("Start automatic cleanup");
         await Accept("Start now");
@@ -224,14 +225,92 @@ internal static class Program
         await Task.Delay(800);
         Require(File.Exists(FilePath("Later.png")) && File.Exists(FilePath("Untouched.png"))
             && Engine.ListRecovery(root, default).Items.Count == 5, "permanent repeat stops, Recovery intact");
+        Console.WriteLine("PASS desktop permanent opt-in, cancellation, manual, automatic repeat, stop and reset");
+
+        root = Directory.CreateDirectory(FilePath("Picture versions")).FullName;
+        using var scene = SamplePicture.Landscape();
+        void Version(string file, SKEncodedImageFormat format, int quality)
+        {
+            using var bytes = scene.Encode(format, quality);
+            File.WriteAllBytes(FilePath(file), bytes.ToArray());
+            File.SetLastWriteTimeUtc(FilePath(file), new DateTime(2026, 3, 8, 12, 0, 0, DateTimeKind.Utc));
+        }
+        Version("Blue Ridge.png", SKEncodedImageFormat.Png, 100);
+        Version("Blue Ridge print.jpg", SKEncodedImageFormat.Jpeg, 95);
+        Version("Blue Ridge small.jpeg", SKEncodedImageFormat.Jpeg, 45);
+        w.OpenFolder(root);
+        Click("Review");
+        await Task.Delay(150);
+        Require(Box("Visual matches").SelectedIndex == 0, "starts with exact matching");
+        Box("Visual matches").SelectedIndex = 1;
+        Click("Scan folder");
+        await Wait(() => !w.Busy);
+        Require(Box("Best quality").SelectedItem as string == "Best quality", "visual defaults to quality");
+        CheckBox Worst() => w.GetVisualDescendants().OfType<CheckBox>().Single(b => b.Content as string == "Worst only");
+        Worst().IsChecked = true;
+        Box("JPEG").SelectedIndex = 1;
+        Require(!w.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Review moves").IsEnabled,
+            "no cleanup with unapplied options");
+        Click("Apply to all");
+        await Wait(() => !w.Busy);
+        Require(w.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.Contains("overrides") == true),
+            "format priority explained");
+        Require(w.GetVisualDescendants().OfType<CheckBox>().Count(c => c.Content as string == "Select" && c.IsChecked == true) == 1,
+            "only worst selected");
+        await Capture("visual");
+        Click("Compare");
+        await Wait(() => life.Windows.Any(d => d.Title == "Compare versions" &&
+            d.GetVisualDescendants().OfType<Image>().Count(i => i.Source != null) == 2));
+        await Accept("Next");
+        await Accept("Close");
+        Click("Review moves");
+        await Wait(() => life.Windows.Any(d => d.Title == "Review moves"));
+        string moveDetails = life.Windows.Single(d => d.Title == "Review moves").GetVisualDescendants().OfType<TextBox>().Single().Text!;
+        Require(moveDetails.Contains("KEEP    Blue Ridge print.jpg") && moveDetails.Contains("MOVE    Blue Ridge small.jpeg"),
+            "visual keeper and selection in summary");
+        await Accept("Move to Recovery");
+        await Wait(() => !w.Busy);
+        Require(File.Exists(FilePath("Blue Ridge.png")) && File.Exists(FilePath("Blue Ridge print.jpg"))
+            && !File.Exists(FilePath("Blue Ridge small.jpeg")), "manual visual worst only");
+        Click("Automatic");
+        await Task.Delay(160);
+        Box("Run once").SelectedIndex = 0;
+        await Capture("automatic-visual");
+        async Task AllowVisual(bool allow)
+        {
+            await Wait(() => life.Windows.Any(d => d.Title == "Allow automatic visual matching?"));
+            var dialog = life.Windows.Single(d => d.Title == "Allow automatic visual matching?");
+            var allowButton = dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Allow this run");
+            Require(!allowButton.IsEnabled, "visual consent starts unchecked");
+            if (allow) dialog.GetVisualDescendants().OfType<CheckBox>().Single().IsChecked = true;
+            await Accept(allow ? "Allow this run" : "Cancel");
+        }
+        Click("Start automatic cleanup");
+        await AllowVisual(false);
+        Require(!w.Busy && File.Exists(FilePath("Blue Ridge print.jpg")), "cancel visual automation");
+        Click("Start automatic cleanup");
+        await AllowVisual(true);
+        await Accept("Start now");
+        await Wait(() => !w.Busy);
+        Require(File.Exists(FilePath("Blue Ridge.png")) && !File.Exists(FilePath("Blue Ridge print.jpg"))
+            && Engine.ListRecovery(root, default).Items.Count == 2, "visual automation protects PNG");
+        Version("Blue Ridge print.jpg", SKEncodedImageFormat.Jpeg, 95);
+        ActionSelector().SelectedIndex = 1;
+        Click("Review automatic deletion");
+        await AllowVisual(true);
+        await Accept("Continue");
+        await Accept("Cancel");
+        Require(!w.Busy && File.Exists(FilePath("Blue Ridge print.jpg")) && ActionSelector().SelectedIndex == 0,
+            "separate permanent consent still required");
         Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
         await Task.Delay(250);
         Require(w.ActualThemeVariant == ThemeVariant.Light, "live theme change");
-        Console.WriteLine("PASS desktop permanent opt-in, cancellation, manual, automatic repeat, stop, reset and theme");
+        Console.WriteLine("PASS desktop visual preference, worst only, review, separate consent, automatic recovery and theme");
     }
 
     private static void Require(bool ok, string label)
     {
-        if (!ok) throw new Exception("Failed: " + label);
+        if (!ok) throw new TestFailure("Failed: " + label);
     }
+    private sealed class TestFailure(string message) : Exception(message);
 }

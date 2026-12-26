@@ -6,13 +6,14 @@ Both desktop builds share the .NET 10 code in `src/Core` and `src/Desktop`. Inst
 
 ```sh
 dotnet run --project tests/CoreTests -c Release
+dotnet run --project tests/VisualTests -c Release
 dotnet run --project tests/DesktopTests -c Release
 dotnet run --project src/Desktop -c Release
 ```
 
 The core suite creates temporary synthetic PNGs. Link coverage uses Windows PowerShell on Windows and ln on Linux. The desktop suite needs a display. On a Linux build machine, prefix its command with `xvfb-run -a` and install the X11 libraries, fonts, Fontconfig and Xvfb. The desktop test invokes the application controls and injects a temporary folder instead of opening the operating system picker. The repeat interval is shortened for the test. Neither suite needs a real picture library.
 
-Pass a folder such as `-- build/captures` after the desktop test command to capture the three dark-mode views. Use an isolated profile. Review each resulting image for private details before including it in documentation.
+The visual suite encodes its own pictures with SkiaSharp. It covers format detection, resizing, compression, orientation, localized edits, uncertain matches, preferred formats and stale files. Pass a folder such as `-- build/captures` after the desktop test command to capture the dark-mode views. Use an isolated profile. Review each resulting image for private details before including it in documentation.
 
 ## Portable builds
 
@@ -31,6 +32,12 @@ To check a build, copy the entire portable folder to an isolated temporary direc
 ## File safeguards
 
 The scanner checks common image extensions and headers, groups by length, then uses SHA-256 and byte comparison. A cleanup plan has one protected keeper and an explicit target list. Before moving each target the engine checks identities, sizes, modification times, both byte streams and their scanned digest. It rejects reparse points, links and files with multiple hard links. It uses a Windows file handle rename or Linux renameat2 with no replacement. A failed rename has no copy-and-delete fallback.
+
+Visual mode fingerprints one representative per byte-verified family. A compact color grid and aspect ratio narrow the search. Candidate pairs are decoded again in display orientation, mapped to the smaller resolution by area sampling and checked across the image and in small regions. Groups require direct agreement for every pair. A competing match outside a group makes it review-only. Dense collections have limits of 1,024 coarse candidates per search and 32 detailed comparisons per family. The scanner reports a limit and marks affected visual groups for review.
+
+Visual actions require a plan from the scanned group. Both original digests and the direct visual comparison against the selected keeper are verified on the open handles. Unattended actions require the stronger verdict and fresh session consent. The app skips uncertain quality choices in automatic mode. A native decode may finish before cancellation takes effect.
+
+Quality ranking uses pixel count and lossless encoding first. Within each tier the estimate uses local luminance detail, with known JPEGs in descending quantization quality order. JPEG estimates compare the luminance table against standard scaled tables. Custom tables may have no estimate. Equal ranks use ordinal paths. Higher detail can be caused by noise, and a lossless file can contain a previously degraded image.
 
 Each recovery batch uses a random directory and the original relative paths. The engine stores no manifest, database or absolute original paths on disk. Restore refuses occupied output paths. Avoid concurrent edits during cleanup. Linux file locking is advisory, and another program can ignore it.
 

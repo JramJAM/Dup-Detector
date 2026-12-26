@@ -63,12 +63,14 @@
       <Button Grid.Column="4" x:Name="HistoryButton">Activity</Button>
     </Grid>
     <Border Grid.Row="1" Classes="card" Padding="14,12">
-      <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="14">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="12">
         <Button x:Name="Browse">Choose folder</Button>
         <TextBlock Grid.Column="1" x:Name="Location" Text="Select a folder of pictures to get started"
                    VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
         <CheckBox Grid.Column="2" x:Name="Subfolders" Content="Include subfolders" VerticalAlignment="Center"/>
-        <Button Grid.Column="3" x:Name="ScanButton" Classes="accent">Scan folder</Button>
+        <ComboBox Grid.Column="3" x:Name="MatchMode" MinWidth="158" VerticalAlignment="Center"
+                  AutomationProperties.Name="Match pictures by" ToolTip.Tip="Exact files checks bytes. Visual matches also compares resized and recompressed versions."/>
+        <Button Grid.Column="4" x:Name="ScanButton" Classes="accent">Scan folder</Button>
       </Grid>
     </Border>
     <ContentControl x:Name="Page" Grid.Row="2" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>

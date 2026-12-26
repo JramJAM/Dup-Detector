@@ -4,25 +4,49 @@ using Microsoft.Win32.SafeHandles;
 
 namespace DupDetector.Core;
 
-public enum KeepRule { Oldest, Newest, ShortestPath }
+public enum KeepRule { Oldest, Newest, ShortestPath, BestQuality }
 
 public record Photo(string Path, long Bytes, DateTime ModifiedUtc, string Digest)
 {
     internal FileId? Id { get; init; }
+    public PictureInfo? Info { get; internal init; }
 }
 
-public record MatchGroup(IReadOnlyList<Photo> Files)
+public partial record MatchGroup(IReadOnlyList<Photo> Files)
 {
-    public Photo Keeper(KeepRule rule) => (rule switch
+    public bool Visual { get; internal init; }
+    public bool ReviewOnly { get; internal init; }
+    private IReadOnlyList<Photo>? Confirmed { get; init; }
+
+    internal static MatchGroup Scanned(IEnumerable<Photo> photos, bool visual = false, bool reviewOnly = false)
     {
-        KeepRule.Oldest => Files.OrderBy(p => p.ModifiedUtc),
-        KeepRule.Newest => Files.OrderByDescending(p => p.ModifiedUtc),
-        KeepRule.ShortestPath => Files.OrderBy(p => p.Path.Length),
-        _ => throw new ArgumentOutOfRangeException(nameof(rule))
-    }).ThenBy(p => p.Path, StringComparer.Ordinal).First();
+        var files = Array.AsReadOnly(photos.ToArray());
+        return new(files) { Confirmed = files, Visual = visual, ReviewOnly = reviewOnly };
+    }
+
+    public Plan CreatePlan(Photo keeper, IReadOnlyList<Photo> targets, bool automatic = false)
+    {
+        if (Confirmed == null || !ReferenceEquals(Files, Confirmed))
+            throw new InvalidOperationException("Choose files from the original scan.");
+        if (automatic && ReviewOnly)
+            throw new InvalidOperationException("This match requires manual review.");
+
+        var members = new HashSet<Photo>(Files, ReferenceEqualityComparer.Instance);
+        var selected = Array.AsReadOnly(targets.ToArray());
+        if (!members.Remove(keeper) || selected.Any(p => !members.Remove(p)))
+            throw new ArgumentException("Choose one keeper and distinct extra copies from this group.");
+        return new(keeper, selected) { Approval = new(keeper, selected, Visual, automatic) };
+    }
 }
 
-public record Plan(Photo Keeper, IReadOnlyList<Photo> Targets);
+// A public Plan constructor retains exact-only compatibility. Only a scanned
+// group can approve different file contents, and only for the exact selection.
+internal sealed record Selection(Photo Keeper, IReadOnlyList<Photo> Targets, bool Visual, bool Automatic);
+
+public record Plan(Photo Keeper, IReadOnlyList<Photo> Targets)
+{
+    internal Selection? Approval { get; init; }
+}
 public record ScanResult(IReadOnlyList<MatchGroup> Groups, int ImageCount, IReadOnlyList<string> Issues);
 public record ChangeResult(int Count, long Bytes, IReadOnlyList<string> Issues, bool Cancelled);
 public record SavedPhoto(string Path, string OriginalPath, long Bytes)
@@ -55,7 +79,7 @@ public static partial class Engine
                     or "mif1" or "msf1" or "hevc" or "hevx");
     }
 
-    private static bool Recoverable(Exception e) => e is IOException or UnauthorizedAccessException
+    private static bool Recoverable(Exception e) => e is IOException or InvalidDataException or UnauthorizedAccessException
         or ArgumentException or NotSupportedException or EntryPointNotFoundException
         or System.Security.SecurityException;
 
@@ -170,7 +194,8 @@ public static partial class Engine
         }
     }
 
-    public static ScanResult Scan(string root, bool recursive, Action<string>? progress, CancellationToken token)
+    public static ScanResult Scan(string root, bool recursive, Action<string>? progress, CancellationToken token,
+        bool visual = false)
     {
         token.ThrowIfCancellationRequested();
         var issues = new List<string>();
@@ -186,7 +211,7 @@ public static partial class Engine
         }
         catch (Exception e) when (Recoverable(e)) { issues.Add(e.Message); }
         var hashed = new List<Photo>();
-        foreach (var bucket in photos.GroupBy(p => p.Bytes).Where(g => g.Count() > 1))
+        foreach (var bucket in photos.GroupBy(p => p.Bytes).Where(g => visual || g.Count() > 1))
         {
             foreach (var p in bucket)
             {
@@ -202,10 +227,11 @@ public static partial class Engine
             }
         }
 
-        var groups = new List<MatchGroup>();
+        var exact = new List<List<Photo>>();
         foreach (var bucket in hashed.OrderBy(p => p.Path, StringComparer.Ordinal)
-                     .GroupBy(p => (p.Bytes, p.Digest)).Where(g => g.Count() > 1))
+                     .GroupBy(p => (p.Bytes, p.Digest)).Where(g => visual || g.Count() > 1))
         {
+            token.ThrowIfCancellationRequested();
             var first = bucket.First();
             var matches = new List<Photo> { first };
             foreach (var other in bucket.Skip(1))
@@ -222,8 +248,11 @@ public static partial class Engine
                 }
                 catch (Exception e) when (Recoverable(e)) { issues.Add($"{other.Path} — {e.Message}"); }
             }
-            if (matches.Count > 1) groups.Add(new(matches));
+            if (visual || matches.Count > 1) exact.Add(matches);
         }
+        var groups = visual
+            ? VisualGroups(exact, issues, progress, token)
+            : exact.Select(files => MatchGroup.Scanned(files)).ToList();
         token.ThrowIfCancellationRequested();
         return new(groups, photos.Count, issues);
     }

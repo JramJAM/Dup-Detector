@@ -7,7 +7,6 @@ namespace DupDetector;
 
 internal sealed partial class MainWindow
 {
-    private KeepRule autoRule;
     private int frequency;
     private static readonly string[] Frequencies = ["Run once", "Every minute", "Every 5 minutes", "Every 15 minutes", "Every hour"];
     private static readonly int[] Minutes = [0, 1, 5, 15, 60];
@@ -20,8 +19,7 @@ internal sealed partial class MainWindow
 
     private Control Automatic()
     {
-        var rule = Select(Rules, (int)autoRule, "Automatic keep rule");
-        rule.SelectionChanged += (_, _) => autoRule = (KeepRule)rule.SelectedIndex;
+        var (rule, format, worst) = Options(true);
         var repeat = Select(Frequencies, frequency, "How often to scan");
         repeat.SelectionChanged += (_, _) => frequency = repeat.SelectedIndex;
         var action = CleanupAction();
@@ -35,18 +33,25 @@ internal sealed partial class MainWindow
         };
         start.IsEnabled = root.Length > 0;
         autoTotals = Label(autoSummary, 14, true, "highlight");
-        var content = Down(13,
-            Label("Automatic cleanup", 24, true),
-            Label("Each scan protects one copy of every exact match. Your action applies to all other copies, including groups skipped during review.", 15),
-            Card(Cols("*,Auto", Down(3, Label("Keep one copy", 15, true),
-                Label("If two copies tie, the first full path in character order wins.", 13, false, "secondary")), rule)),
+        var content = Down(10,
+            Label("Automatic cleanup", 23, true),
+            Label(VisualMode ? "Visual matches are estimates. This runs a fresh scan, skips uncertain groups and ignores manual choices." :
+                "Each scan protects one copy of every exact match. Your action applies to all other copies, including groups skipped during review.", 14));
+        if (VisualMode)
+            content.Children.Add(Card(Cols("*,Auto", Down(3, Label("Preferred format", 15, true),
+                Label("Takes priority over quality when available. No conversion.", 13, false, "secondary")), format), 12));
+        content.Children.Add(Card(Cols("*,Auto", Down(3, Label("Keep one copy", 15, true),
+            Label(VisualMode ? "Worst only selects one extra per group on each pass." :
+                "If two copies tie, the first full path in character order wins.", 13, false, "secondary")),
+            VisualMode ? Across(10, worst, rule) : rule), 12));
+        content.Children.Add(Down(10,
             Card(Cols("*,Auto", Down(3, Label("Schedule", 15, true),
-                Label("Repeats start after the previous scan finishes.", 13, false, "secondary")), repeat)),
-            Card(Cols("*,Auto", Down(3, Label("Extra copies", 15, true), actionHint), action)),
-            Label("Starts immediately after confirmation. Use Stop at any time. Closing the app ends the schedule. Nothing runs at sign-in.", 14, false, "secondary"),
-            start, autoTotals);
-        content.MaxWidth = 705;
-        content.Margin = new Thickness(12, 18);
+                Label("Repeats start after the previous scan finishes.", 13, false, "secondary")), repeat), 12),
+            Card(Cols("*,Auto", Down(3, Label("Extra copies", 15, true), actionHint), action), 12),
+            Label("Starts after confirmation. Stop or close the app to end the schedule.", 14, false, "secondary"),
+            start, autoTotals));
+        content.MaxWidth = 760;
+        content.Margin = new Thickness(12, 10);
         return Card(new ScrollViewer { Content = content });
     }
 
@@ -56,7 +61,11 @@ internal sealed partial class MainWindow
         bool permanent = action.SelectedIndex == 1;
         bool deep = Subfolders.IsChecked == true;
         int interval = Minutes[frequency];
-        var rule = autoRule;
+        bool visual = VisualMode;
+        var settings = visual ? visualAuto : exactAuto;
+        string mode = visual ? "Visual and exact matches" : "Exact matches only";
+        string schedule = Frequencies[frequency] + (interval == 0 ? "" : " until stopped, including future matches.");
+        string scope = $"Automatic • {mode}\n{settings.Summary}";
         Action verifyFolder;
         try { verifyFolder = Engine.PinFolder(root); }
         catch (Exception)
@@ -65,10 +74,18 @@ internal sealed partial class MainWindow
             Log("Cannot verify the selected folder. Check its permissions and choose it again.");
             return;
         }
+        if (visual && !await Dialog("Allow automatic visual matching?",
+            VisualWarning + " This can remove a different version without individual review. Uncertain groups will be skipped.",
+            [root, deep ? "Including subfolders" : "This folder only", scope, schedule,
+             permanent ? "Permanently delete selected extras." : "Move selected extras to Recovery."],
+            "Allow this run", acceptVisual: true))
+        {
+            action.SelectedIndex = 0;
+            return;
+        }
         if (permanent)
         {
-            string scope = $"Automatic • Keep {Rules[(int)rule]} • Permanently delete all other exact copies.";
-            string schedule = Frequencies[frequency] + (interval == 0 ? "" : " until stopped, including future matches.");
+            scope += "\nPermanently delete the selected extras.";
             bool approved = await Dialog("Review automatic deletion",
                 "This ignores all manual choices and skipped groups. Once confirmed, each scan permanently deletes extra copies without further prompts.",
                 [root, deep ? "Including subfolders" : "This folder only", scope, schedule], "Continue")
@@ -76,9 +93,9 @@ internal sealed partial class MainWindow
             if (!approved) { action.SelectedIndex = 0; return; }
         }
         else if (!await Dialog("Start automatic cleanup?",
-            "All extra copies of exact matches will move to Recovery without further prompts. This ignores your manual choices. Stop cancels pending work.",
-            [root, deep ? "Including subfolders" : "This folder only", $"Keep • {Rules[(int)rule]}",
-             Frequencies[frequency], "Recovery keeps files on the same drive until you restore or manage them yourself."],
+            "Selected extras will move to Recovery without further prompts. This ignores your manual choices. Stop cancels pending work.",
+            [root, deep ? "Including subfolders" : "This folder only", scope,
+             schedule, "Recovery keeps files on the same drive until you restore or manage them yourself."],
             "Start now")) return;
         Run(async token =>
         {
@@ -95,22 +112,26 @@ internal sealed partial class MainWindow
                 var result = await Task.Run(() =>
                 {
                     verifyFolder();
-                    var found = Engine.Scan(root, deep, Reporter(token), token);
-                    var plans = found.Groups.Select(g =>
+                    var found = Engine.Scan(root, deep, Reporter(token), token, visual);
+                    var plans = new List<Plan>();
+                    foreach (var g in found.Groups)
                     {
-                        var keeper = g.Keeper(rule);
-                        return new Plan(keeper, g.Files.Where(f => f != keeper).ToArray());
-                    }).ToArray();
+                        token.ThrowIfCancellationRequested();
+                        if (settings.NeedsReview(g)) continue;
+                        var keeper = g.Keeper(settings.Rule, settings.Preference);
+                        plans.Add(g.CreatePlan(keeper, settings.Extras(g, keeper), automatic: true));
+                    }
                     verifyFolder();
-                    var changed = ApplySelection(plans, permanent, token);
-                    return (found, changed);
+                    var changed = ApplySelection(plans.ToArray(), permanent, token);
+                    return (found, changed, pending: found.Groups.Count - plans.Count);
                 });
-                var (found, changed) = result;
+                var (found, changed, pending) = result;
                 total += changed.Count;
                 bytes += changed.Bytes;
-                autoSummary = $"{cycle:N0} scan(s)   •   {total:N0} files {outcome}   •   {Size(bytes)} total";
+                string skipped = pending > 0 ? $"   •   {pending:N0} skipped. Scan in Review to inspect." : "";
+                autoSummary = $"Scans completed • {cycle:N0}   ·   {FileCount(total)} {outcome}   ·   {Size(bytes)} total" + skipped;
                 autoTotals.Text = autoSummary;
-                Log($"Scan {cycle:N0}   •   {found.ImageCount:N0} images   •   {Outcome(changed, permanent ? "Permanently deleted" : "Moved")}",
+                Log($"Scan {cycle:N0}   •   {found.ImageCount:N0} images   •   {Outcome(changed, permanent ? "Permanently deleted" : "Moved")}" + skipped,
                     [..found.Issues, ..changed.Issues]);
                 if (interval == 0 || token.IsCancellationRequested) break;
                 var delay = TestInterval ?? TimeSpan.FromMinutes(interval);

@@ -4,7 +4,6 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using DupDetector.Core;
-using SkiaSharp;
 
 namespace DupDetector;
 
@@ -37,11 +36,11 @@ internal sealed partial class MainWindow
     {
         var thumbnail = await task;
         if (token.IsCancellationRequested) return;
-        if (thumbnail == null) ToolTip.SetTip(frame, "Preview unavailable. The files were compared byte for byte.");
-        else frame.Child = new Image { Source = thumbnail, Stretch = Stretch.UniformToFill };
+        if (thumbnail == null) ToolTip.SetTip(frame, "Preview unavailable. Check the original before cleanup.");
+        else frame.Child = new Image { Source = thumbnail, Stretch = Stretch.Uniform };
     }
 
-    private async Task<Bitmap?> LoadThumbnail(string folder, Photo photo, CancellationToken token)
+    private async Task<Bitmap?> LoadThumbnail(string folder, Photo photo, CancellationToken token, int maxEdge = 256)
     {
         try
         {
@@ -51,20 +50,8 @@ internal sealed partial class MainWindow
                 var image = await Task.Run(() =>
                 {
                     token.ThrowIfCancellationRequested();
-                    if (photo.Bytes > 64 * 1024 * 1024) return null;
                     using var stream = Engine.OpenPreview(folder, photo);
-                    using var codec = SKCodec.Create(stream);
-                    if (codec == null || (long)codec.Info.Width * codec.Info.Height > 64_000_000) return null;
-                    var dims = codec.GetScaledDimensions(Math.Min(1f, 240f / Math.Max(codec.Info.Width, codec.Info.Height)));
-                    using var pixels = SKBitmap.Decode(codec, new SKImageInfo(dims.Width, dims.Height));
-                    if (pixels == null) return null;
-                    token.ThrowIfCancellationRequested();
-                    double ratio = Math.Min(1d, 240d / Math.Max(pixels.Width, pixels.Height));
-                    using var small = pixels.Resize(new SKImageInfo(Math.Max(1, (int)(pixels.Width * ratio)),
-                        Math.Max(1, (int)(pixels.Height * ratio))), new SKSamplingOptions(SKFilterMode.Linear));
-                    using var png = small?.Encode(SKEncodedImageFormat.Png, 95);
-                    if (png == null) return null;
-                    using var data = png.AsStream();
+                    using var data = new MemoryStream(Engine.PreviewPng(stream, token, maxEdge));
                     return new Bitmap(data);
                 }, token);
                 if (!token.IsCancellationRequested) return image;
@@ -90,5 +77,64 @@ internal sealed partial class MainWindow
     {
         ClearThumbnails();
         return Task.WhenAll(runningPreviews);
+    }
+
+    private async void CompareVersions(Choice choice)
+    {
+        var others = choice.Group.Files.Where(f => f != choice.Keeper).ToArray();
+        int index = 0;
+        var dialog = new Window
+        {
+            Title = "Compare versions", Icon = Icon, Width = 1020, Height = 640,
+            MinWidth = 680, MinHeight = 400, ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = Background, Foreground = Foreground
+        };
+        var left = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+        var right = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+        using var lifetime = new CancellationTokenSource();
+        var images = new Dictionary<ContentControl, Bitmap>();
+        int generation = 0;
+        async Task Show(ContentControl panel, Photo photo, int ticket)
+        {
+            panel.Content = Label("Loading picture…");
+            if (images.Remove(panel, out var old)) old.Dispose();
+            var bitmap = await LoadThumbnail(root, photo, lifetime.Token, 1600);
+            if (lifetime.IsCancellationRequested || (panel == right && generation != ticket))
+            {
+                bitmap?.Dispose();
+                return;
+            }
+            if (bitmap != null) images[panel] = bitmap;
+            Control picture = bitmap == null ? Label("Preview unavailable. Check the original file.") :
+                new Image { Source = bitmap, Stretch = Stretch.Uniform };
+            panel.Content = Rows("Auto,Auto,*,Auto", Label(panel == left ? "Keeping" : $"Version {index + 1} of {others.Length}", 17, true),
+                Label(Relative(photo.Path)), picture, Label($"{photo.Info?.Description}   ·   {Size(photo.Bytes)}"));
+        }
+        var prev = new Button { Content = "Previous" };
+        var next = new Button { Content = "Next" };
+        prev.Click += (_, _) => ShowOther(index - 1);
+        next.Click += (_, _) => ShowOther(index + 1);
+        void ShowOther(int target)
+        {
+            if (target < 0 || target >= others.Length) return;
+            index = target;
+            prev.IsEnabled = index > 0;
+            next.IsEnabled = index < others.Length - 1;
+            runningPreviews.RemoveAll(t => t.IsCompleted);
+            runningPreviews.Add(Show(right, others[index], ++generation));
+        }
+        var close = Btn("Close", () => dialog.Close(false));
+        close.IsCancel = true;
+        var body = Rows("*,Auto", Cols("*,*", Card(left), Card(right)),
+            Cols("Auto,Auto,*,Auto,Auto", prev, next, new Border(), Btn("Keep right version", () => dialog.Close(true), true), close));
+        body.Margin = new Thickness(18);
+        dialog.Content = body;
+        runningPreviews.Add(Show(left, choice.Keeper, 0));
+        ShowOther(0);
+        bool useRight = await dialog.ShowDialog<bool>(this);
+        lifetime.Cancel();
+        foreach (var image in images.Values) image.Dispose();
+        if (useRight) { choice.Protect(others[index]); Draw(); }
     }
 }

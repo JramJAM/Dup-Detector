@@ -2,7 +2,7 @@
 
 ## Overview
 
-JAM Dup Detector finds identical image files, even when their names are different. It compares file sizes, checks the contents and verifies every matching byte. An edit, a resize or even a change to the information stored inside a picture makes it a different file.
+JAM Dup Detector finds copies of a picture even when the filenames differ. Use **Exact files** for identical files. Choose **Visual matches** to include other versions of the same picture, such as a PNG saved as a JPEG, a smaller export or a more heavily compressed copy.
 
 You can review matches yourself or let the app clean up extra copies automatically. **Move to Recovery** is the default. It keeps the files on the same drive for easy restore, so it uses the same disk space. **Delete permanently** removes the selected files without sending them to Recovery or the system trash. The app cannot undo permanent deletion.
 
@@ -11,7 +11,7 @@ You can review matches yourself or let the app clean up extra copies automatical
 1. Open **JAM Dup Detector**. It starts in **Review** with no folder selected.
 2. Select **Choose folder** and pick a local folder of pictures. Point to the folder name to see its full location.
 3. Turn on **Include subfolders** if you also want to check folders inside that one.
-4. Select **Scan folder**. Scanning alone leaves everything in place. The bottom of the window shows the result.
+4. Leave **Exact files** selected or open that menu and choose **Visual matches**. Select **Scan folder**. Scanning alone leaves everything in place. The bottom of the window shows the result.
 
 For a first try, use a small folder with a few copies. Keep a separate backup of pictures you care about.
 
@@ -19,14 +19,30 @@ For a first try, use a small folder with a few copies. Keep a separate backup of
 
 ### Review the matches
 
-Each group contains identical files. Choose a group on the left to see its pictures, names, locations, sizes and modification dates. Paths start at the folder you selected. Use the arrows to see additional pages when available.
+Choose a group on the left to see pictures, names, locations, sizes and modification dates. Paths start at the folder you selected. Use the arrows to see additional pages when available. An **Exact match** means every byte is identical. A **Visual match** is an estimate. Review it carefully because small edits or important information inside a file can differ.
 
 ![Review showing three identical landscape images with one protected copy and two checked copies](docs/screenshots/review.png)
 
 - **Keeping** marks the protected copy. Choose **Keep this** on another file to protect it instead. Check the **Select** boxes again after switching.
 - Clear **Select** on any additional copies you want to leave in place.
 - **Skip group** clears every check in that group. **Select extras** checks all copies except the protected one.
-- To start over with one rule, choose **Oldest modified**, **Newest modified** or **Shortest path**, then select **Apply to all**. This resets all groups, including those you skipped. The first scan favors the oldest modification time. A tie goes to the first full path in character order.
+- To start over with one rule, choose **Oldest modified**, **Newest modified** or **Shortest path**, then select **Apply to all**. This resets all groups, including those you skipped. Exact mode starts with the oldest modification time. A tie goes to the first full path in character order.
+
+### Choose a format or remove the worst version
+
+Switch to **Visual matches** and scan again. For supported pictures, each card shows the detected format, width and height in pixels, file size and available compression information. **Compare** opens larger previews side by side. Use **Previous** and **Next** to see the other versions. Choose **Keep right version** to change your keeper or **Close** to leave the selection alone.
+
+![Visual review with a PNG and two JPEGs. JPEG is preferred and only the lower-quality JPEG is selected](docs/screenshots/visual.png)
+
+1. Under **Prefer**, leave **Any format** selected or choose an existing type to protect, such as JPEG, PNG or WebP. **Format takes priority over quality.** The app uses the keep rule among copies of that type. If none exists, the rule applies to the whole group. The app never converts a file.
+2. **Best quality** favors more pixels, then a lossless encoding at equal resolution. It reads JPEG compression settings to estimate quality out of 100 and compares fine detail. A larger file can still be a lower-quality picture. An enlarged or previously compressed image can fool the estimate.
+3. Turn on **Worst only** to select one lowest-ranked extra per group, excluding the keeper. Leave it off to select all extras. This option is available with **Best quality**. Choose **Apply to all** after changing the settings. Check the reason displayed above each group.
+
+In the example, preferring JPEG keeps the JPEG estimated at 95/100. **Worst only** selects the JPEG estimated at 45/100 and leaves the PNG untouched. Without a format preference, the PNG would be protected at this resolution.
+
+Groups marked **Review only** start unchecked. Inspect them and select individual extras yourself, or use **Select extras** or **Select worst**. You can override any suggestion. Switching matching modes clears the scan results.
+
+### Confirm cleanup
 
 After choosing files, pick the action at the bottom of the window. The count and size cover all groups.
 
@@ -41,7 +57,11 @@ Select **Automatic**, check the folder and subfolder setting, and choose which c
 
 ![Automatic cleanup with the newest copy protected and a repeating schedule selected](docs/screenshots/automatic.png)
 
-Choose **Run once** or repeat after 1, 5, 15 or 60 minutes. Under **Extra copies**, choose what happens to every exact match except the protected copy.
+Choose **Run once** or repeat after 1, 5, 15 or 60 minutes. Under **Extra copies**, choose what happens to the selected files. **Automatic** has its own keep rule and format settings.
+
+![Automatic visual cleanup with the best quality rule, any format and recoverable moves](docs/screenshots/automatic-visual.png)
+
+In **Visual matches**, check the risk warning and choose **Allow this run** before starting. Each pass checks the selected files against the protected copy again. Uncertain groups are skipped. Scan the same folder in **Review** to inspect them. **Worst only** selects one extra per group on each pass. Repeated passes can eventually remove every extra. Use **Run once** to stop after a single pass.
 
 - **Move to Recovery** — Select **Start automatic cleanup**, check the folder and settings, then select **Start now**.
 - **Delete permanently** — Select **Review automatic deletion**. Check the folder, subfolder setting, keep rule and schedule. Choose **Continue**, read the warning, tick the acknowledgement and select **Delete permanently**. This also applies to new matches found on later scans during this run. For example, with **Newest modified**, a new copy can cause the previous keeper to be deleted.
@@ -70,7 +90,8 @@ Recovery is ordinary storage, without separate encryption. Anyone who can read t
 
 - A 64-bit Windows 10 or 11 PC, or a modern x64 Linux desktop with X11 or XWayland, glibc, fonts and a folder picker. Linux requires a file system that supports safe moves without replacing existing files.
 - Read access for scanning and permission to create folders and move files for cleanup or restore. Both portable builds include their own .NET runtime.
-- Supported image types include JPEG, PNG, GIF, BMP, TIFF, WebP, HEIC, HEIF and AVIF. The app checks both the file extension and the beginning of the file. Some formats or very large images may show a file type instead of a preview.
+- Exact matching recognizes JPEG, PNG, GIF, BMP, TIFF, WebP, HEIC, HEIF and AVIF. The app checks the extension and file header. JPEG includes JPG, JPE and JFIF.
+- Visual comparison supports still JPEG, PNG, WebP, BMP and GIF pictures up to 40 million pixels, 32,768 pixels per side and 96 MiB per file. Unsupported, animated and oversized pictures remain eligible for exact comparison. Some may have no preview.
 
 ## Installation
 
@@ -81,7 +102,8 @@ Keep the entire portable **JAM Dup Detector** folder together, including its low
 
 ## Troubleshooting
 
-- **No matches** — Check the starting folder and **Include subfolders**. Pictures that look alike can have different file contents.
+- **No matches** — Check the starting folder and **Include subfolders**. Try **Visual matches** for resized or recompressed copies. Cropping, strong compression, changed colors or fine detail can prevent a match. If **Activity** reports too many possible matches, scan smaller folders.
+- **A picture needs review** — Small or transparent pictures, extreme resizing, uncertain quality or competing matches can require a human decision. The app can miss a change. Compare originals before permanently deleting a version.
 - **Files skipped** — Open **Activity**. Close programs editing or locking the pictures and scan again. Links, junctions, hard links, unreadable files and unrecognized image headers are skipped.
 - **A move or deletion failed** — Check folder permissions. Close other programs working on the pictures and scan again. Cross-drive moves are skipped. On Linux, permanent deletion needs support for private temporary folders and safe file renaming. A shared Windows drive may lack this support.
 - **Linux stopped unexpectedly during deletion** — A hidden folder starting with `.jam-dup-pending-` may still contain a picture beside its original location. Check its contents and move the picture back manually if needed. Scans skip these temporary folders.

@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../VisualTests/SamplePicture.cs" Link="SamplePicture.cs"/>
     <ProjectReference Include="../../src/Desktop/Desktop.csproj"/>
   </ItemGroup>
 </Project>

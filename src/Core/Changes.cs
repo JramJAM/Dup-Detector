@@ -57,21 +57,26 @@ public static partial class Engine
         Action<string>? progress, CancellationToken token, bool permanent)
     {
         if (token.IsCancellationRequested) return new(0, 0, [], true);
-        plans = plans.Select(p => new Plan(p.Keeper, p.Targets.ToArray())).ToArray();
+        plans = plans.Select(p => p.Approval == null ? new Plan(p.Keeper, p.Targets.ToArray()) : p).ToArray();
+        if (plans.Any(p => p.Approval is { } a &&
+                (!ReferenceEquals(a.Keeper, p.Keeper) || !ReferenceEquals(a.Targets, p.Targets))))
+            return new(0, 0, ["The selected files changed. Review the matching group again."], false);
         var protectedPaths = plans.Select(plan => plan.Keeper.Path).ToHashSet(Paths.Comparer);
         var protectedIds = plans.Select(plan => plan.Keeper.Id).OfType<FileId>().ToHashSet();
         string batch = Guid.NewGuid().ToString("N");
-        var changes = plans.SelectMany(plan => plan.Targets, (plan, target) => (plan.Keeper, Target: target));
+        var changes = plans.SelectMany(plan => plan.Targets,
+            (plan, target) => (plan.Keeper, Target: target, plan.Approval));
 
         var warnings = new List<string>();
         var result = Apply(root, changes, item => item.Target.Path, (folder, item) =>
         {
-            var (keeper, target) = item;
+            var (keeper, target, approval) = item;
             Paths.Relative(folder, keeper.Path);
             string relative = Paths.Relative(folder, target.Path);
             if (protectedPaths.Contains(target.Path) || (target.Id.HasValue && protectedIds.Contains(target.Id.Value)))
                 throw new IOException("A selected keeper cannot be removed.");
-            if (keeper.Id == null || target.Id == null || keeper.Bytes != target.Bytes || keeper.Digest != target.Digest)
+            bool exact = keeper.Bytes == target.Bytes && keeper.Digest == target.Digest;
+            if (keeper.Id == null || target.Id == null || (!exact && approval?.Visual != true))
                 throw new IOException("Files were not scanned as a matching pair.");
 
             using var paths = new Paths();
@@ -84,18 +89,43 @@ public static partial class Engine
             if (keptId == movedId || protectedIds.Contains(movedId))
                 throw new IOException("A selected keeper cannot be removed.");
 
-            void Verify()
+            var keeperStamp = Native.ChangeStamp(keptFile.SafeFileHandle);
+            (long, uint) targetStamp = default;
+            void CheckVersions()
             {
-                var keeperStamp = Native.ChangeStamp(keptFile.SafeFileHandle);
-                var targetStamp = Native.ChangeStamp(movedFile.SafeFileHandle);
-                keptFile.Position = movedFile.Position = 0;
-                var digest = Compare(keeper, keptFile, target, movedFile, true, token);
                 paths.Validate();
-                if (digest != keeper.Digest || Native.ChangeStamp(keptFile.SafeFileHandle) != keeperStamp ||
+                if (Native.ChangeStamp(keptFile.SafeFileHandle) != keeperStamp ||
                     Native.ChangeStamp(movedFile.SafeFileHandle) != targetStamp)
                     throw new IOException("Contents changed since the scan.");
                 Native.CheckPath(keptDir, keeper.Path, keptId);
                 token.ThrowIfCancellationRequested();
+            }
+
+            void Verify()
+            {
+                // Linux staging renames the target and changes its ctime. Each
+                // pass re-reads both files and checks stability through the pass.
+                targetStamp = Native.ChangeStamp(movedFile.SafeFileHandle);
+                keptFile.Position = movedFile.Position = 0;
+                if (exact)
+                {
+                    // Each block must be equal, so the verified digest covers both files.
+                    if (Compare(keeper, keptFile, target, movedFile, true, token) != keeper.Digest)
+                        throw new IOException("Contents changed since the scan.");
+                }
+                else
+                {
+                    if (Compare(keeper, keptFile, null, null, true, token) != keeper.Digest ||
+                        Compare(target, movedFile, null, null, true, token) != target.Digest)
+                        throw new IOException("Contents changed since the scan.");
+                    keptFile.Position = movedFile.Position = 0;
+                    var verdict = Vision.Compare(keptFile, movedFile, token);
+                    if (verdict != VisualVerdict.Strong && (approval!.Automatic || verdict != VisualVerdict.Review))
+                        throw new IOException("Visual match could not be confirmed. Review the files again.");
+                    Check(keptFile, keeper);
+                    Check(movedFile, target);
+                }
+                CheckVersions();
             }
 
             Verify();
@@ -110,8 +140,7 @@ public static partial class Engine
             var destination = paths.Hold(Path.GetDirectoryName(output)!, create: true);
             Check(keptFile, keeper);
             Check(movedFile, target);
-            Native.CheckPath(keptDir, keeper.Path, keptId);
-            token.ThrowIfCancellationRequested();
+            CheckVersions();
             Native.Rename(movedFile, source, destination, target.Path, output, movedId);
             return target.Bytes;
         }, permanent ? "Deleting permanently" : "Moving to recovery", progress, token);
