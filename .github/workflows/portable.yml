@@ -2,7 +2,6 @@ name: Portable checks
 on:
   push:
     branches: [main]
-    tags: ['[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]', 'v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -18,7 +17,6 @@ concurrency:
 
 jobs:
   verify:
-    # Evaluated by GitHub before matrix expansion or runner assignment.
     if: >-
       github.repository == 'JramJAM/Dup-Detector' &&
       github.event.repository.visibility == 'public' &&
@@ -30,17 +28,53 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+      - uses: ./.github/actions/native
+      - name: Check pinned actions and NuGet versions
+        if: runner.os == 'Linux' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/dependencies.py
+
+  codeql:
+    if: >-
+      github.repository == 'JramJAM/Dup-Detector' &&
+      github.event.repository.visibility == 'public' &&
+      toJSON(github.event.repository.private) == 'false'
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          dotnet-version: '10.0.x'
-          cache: false
-      - name: Install virtual display and desktop libraries
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb xauth x11-utils libfontconfig1 libice6 libsm6 libgl1 libxrandr2 libxi6 libxcursor1
-      - name: Audit, test and verify the native archive
-        run: python scripts/verify.py
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          languages: csharp,actions,python
+          build-mode: none
+          dependency-caching: none
+          queries: security-extended
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          upload-database: false
+
+  dependency-review:
+    if: >-
+      github.repository == 'JramJAM/Dup-Detector' &&
+      github.event.repository.visibility == 'public' &&
+      toJSON(github.event.repository.private) == 'false' &&
+      github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: low

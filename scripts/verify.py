@@ -23,9 +23,9 @@ def run(*args, **kwargs):
     return subprocess.run(args, check=True, timeout=600, **kwargs)
 
 
-def smoke(folder):
+def smoke(folder, profile):
     launcher = folder / (NAME + EXE)
-    env = dict(os.environ, LOCALAPPDATA=str(folder.parent), XDG_DATA_HOME=str(folder.parent),
+    env = dict(os.environ, LOCALAPPDATA=str(profile), XDG_DATA_HOME=str(profile),
                DOTNET_MULTILEVEL_LOOKUP="0")
     if WINDOWS:
         run("pwsh", "-NoProfile", "-File", ROOT / "scripts/check-window.ps1",
@@ -56,6 +56,11 @@ def smoke(folder):
 
 def verify(output):
     os.environ.update(DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1")
+    reviewed = Path("scripts/reviewed-screenshots.sha256").read_text().splitlines()
+    actual = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}"
+              for p in Path("docs/screenshots").iterdir() if p.is_file()]
+    if not reviewed or sorted(actual) != sorted(reviewed):
+        raise RuntimeError("Review changed screenshots for privacy before updating the manifest")
     for suite in ("CoreTests", "VisualTests", "DesktopTests"):
         project = f"tests/{suite}"
         run("dotnet", "build", project, "-c", "Release", "-warnaserror",
@@ -99,7 +104,17 @@ def verify(output):
                      "coreclr.dll" if WINDOWS else "libcoreclr.so"):
             if not (folder / "app" / file).stat().st_size:
                 raise RuntimeError(f"Empty runtime file {file}")
-        smoke(folder)
+        profile = Path(temp) / "profile"
+        sentinel = profile / NAME / "preserve.txt"
+        sentinel.parent.mkdir(parents=True)
+        sentinel.write_bytes(b"existing user data")
+        smoke(folder, profile)
+        # The portable upgrade procedure replaces the program folder as a unit.
+        folder.rename(Path(temp) / "previous")
+        shutil.copytree(Path(temp) / "previous", folder)
+        smoke(folder, profile)
+        if sentinel.read_bytes() != b"existing user data":
+            raise RuntimeError("Profile changed during portable upgrade")
     with archive.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
     output.mkdir(parents=True, exist_ok=True)

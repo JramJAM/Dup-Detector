@@ -18,9 +18,17 @@ Each successful platform replaces its own development archive and SHA-256 file i
 
 ### GitHub and cost controls
 
-Portable checks covers main pushes, pull requests to main, date and v-prefixed tags, a weekly check and manual runs. The only job requires the original repository, explicit public visibility and a false private flag before GitHub assigns a runner. Missing metadata skips the job. It uses standard Windows and Ubuntu runners with read-only contents access. No cache, artifact upload or release permission is configured. Manual runs validate packages in the runner workspace and discard them.
+**Portable checks** runs on main pushes, pull requests to main, a Tuesday schedule and manual dispatch. Every job requires the original repository, explicit public visibility and a false private flag before GitHub assigns a standard runner. Missing metadata skips the job. Use the local commands above for private work or to keep the development packages. Hosted builds discard the archives when the job finishes. The workflows do not use Actions artifact storage or build caches.
 
-While the repository is private, use the local commands above. A skipped workflow provides no test result. Dependabot alerts monitor the dependency graph without update jobs. Keep runner-based Dependabot updates off while private. Review the outdated package report, update the project references together where needed and rerun both builds. Review pinned action revisions manually. Tags do not publish private builds.
+CodeQL analyzes C#, Python and Actions workflows. Dependency review checks pull requests. NuGet auditing includes transitive packages. Weekly and manual runs compare direct dependencies and pinned actions with upstream releases and report updates in the Linux job summary. Review compatible updates together and retain full commit pins. Dependabot alerts stay enabled. Dependabot update jobs have separate runner rules and cannot use these visibility checks.
+
+The package tests verify a simulated program-folder replacement with an isolated existing profile. For new screenshots, review each image for private information before recording its SHA-256 and basename in `scripts/reviewed-screenshots.sha256`. An unexpected screenshot stops the build.
+
+### Release workflow
+
+Only an explicitly requested new release tag triggers **Publish portable downloads**. Use the local date in `YYYYMMDD` format. The workflow also recognizes semantic version tags such as `v1.2.3` and uses the Eastern US publication date for the title and filenames. A manual development build cannot publish. The tag must resolve to the current main revision with a successful Portable checks push run. Review the manual, screenshots, security results and upgrade compatibility before tagging.
+
+Both native jobs upload verified archives directly to a revision-specific GitHub draft. The final job checks the complete set, downloads and hashes both assets, publishes the draft with checksums and verifies both downloads again. Asset filenames use hyphens for portability. A failed build can leave an unpublished draft. Rerun the workflow on the same day for the same revision. It can replace its own draft assets only. Conflicting or already public releases stop automation. Use a separately reviewed in-place update for same-day published releases, preserving unrelated assets and the URL.
 
 ## Test and run
 
