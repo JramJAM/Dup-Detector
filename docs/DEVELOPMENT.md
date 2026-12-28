@@ -2,6 +2,26 @@
 
 Both desktop builds share the .NET 10 code in `src/Core` and `src/Desktop`. Install a .NET 10 SDK with NuGet access for the initial restore. Run the commands from the project root. Build on Windows x64 with PowerShell 7 or on Linux x64 with Bash. Use separate clones on separate operating systems or specify a platform-specific `--artifacts-path` for builds and tests on a shared checkout.
 
+## Automated checks and development packages
+
+Use Git, Python 3.12 or newer, and the .NET 10 SDK on PATH. Windows also needs PowerShell 7 and an interactive desktop. Linux needs an ordinary user, the desktop libraries, Xvfb, xauth and xwininfo (x11-utils on Ubuntu). Allow access to NuGet for security advisories and version checks.
+
+| Command | What runs |
+| --- | --- |
+| `python scripts/verify.py` | Native Windows checks and ZIP |
+| `python3 scripts/verify.py` | Native Linux checks and tar.gz |
+| `python scripts/verify.py --both` | From Windows, Linux in the default WSL 2 distribution, then Windows |
+
+The script copies the current contents of Git-tracked files, including local edits. Stage new source files first. Both platforms use the same snapshot. The script builds in temporary folders, treats build warnings including NuGet audit findings as errors, runs all three suites and reports available package updates. It builds a self-contained archive, extracts it outside the source tree, checks resources and starts the extracted launcher with a temporary profile. Linux uses a private X11 display. Windows briefly shows test windows.
+
+Each successful platform replaces its own development archive and SHA-256 file in `dist/packages/`. Check the final command status before using either file. A failed platform may leave a previous archive in place. These builds do not publish anything. Release work still requires a reviewed clean revision, privacy and upgrade checks, and verification of published downloads.
+
+### GitHub and cost controls
+
+Portable checks covers main pushes, pull requests to main, date and v-prefixed tags, a weekly check and manual runs. The only job requires the original repository, explicit public visibility and a false private flag before GitHub assigns a runner. Missing metadata skips the job. It uses standard Windows and Ubuntu runners with read-only contents access. No cache, artifact upload or release permission is configured. Manual runs validate packages in the runner workspace and discard them.
+
+While the repository is private, use the local commands above. A skipped workflow provides no test result. Dependabot alerts monitor the dependency graph without update jobs. Keep runner-based Dependabot updates off while private. Review the outdated package report, update the project references together where needed and rerun both builds. Review pinned action revisions manually. Tags do not publish private builds.
+
 ## Test and run
 
 ```sh
