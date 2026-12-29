@@ -2,6 +2,8 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 
 namespace DupDetector;
 
@@ -11,8 +13,30 @@ internal sealed partial class MainWindow
 
     private void ConfigureAppearance()
     {
-        AppearanceButton.Click += (_, _) => Appearance.Toggle();
-        PaletteButton.Click += async (_, _) => await Appearance.ShowPickerAsync(this);
+        // Capture modifiers before the button handles release and raises Click.
+        bool reset = false;
+        AppearanceButton.AddHandler(PointerReleasedEvent, (_, e) =>
+        {
+            reset = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+            if (e.InitialPressMouseButton == MouseButton.Right)
+            {
+                e.Handled = true;
+                Appearance.Toggle(reset: true);
+                reset = false;
+            }
+        }, RoutingStrategies.Tunnel);
+        AppearanceButton.AddHandler(KeyDownEvent, (_, e) => reset = e.KeyModifiers.HasFlag(KeyModifiers.Shift),
+            RoutingStrategies.Tunnel);
+        AppearanceButton.Click += (_, _) =>
+        {
+            Appearance.Toggle(reset);
+            reset = false;
+        };
+        PaletteButton.Click += async (_, _) =>
+        {
+            await Appearance.WithScrim(this, () => new ThemePicker(Appearance) { Icon = Icon }.ShowDialog(this));
+            PaletteButton.Focus();
+        };
         Appearance.Changed += RefreshAppearance;
         Closed += (_, _) => Appearance.Changed -= RefreshAppearance;
         Header.SizeChanged += (_, _) => FitHeader();
@@ -23,10 +47,12 @@ internal sealed partial class MainWindow
     private void RefreshAppearance()
     {
         AppearanceIcon.Data = (Geometry?)this.FindResource(Appearance.IsDark ? "MoonIcon" : "SunIcon");
-        AppearanceButton.IsEnabled = !Appearance.HighContrast;
-        string label = Appearance.HighContrast ? "High contrast is active" :
-            Appearance.IsDark ? "Dark mode · Switch to light" : "Light mode · Switch to dark";
-        ToolTip.SetTip(AppearanceButton, label);
+        string source = Appearance.HighContrast ? "High contrast" : Appearance.Library.CurrentName;
+        string label = $"App appearance, {(Appearance.IsDark ? "Dark" : "Light")} ({source})";
+        string help = Appearance.Library.ToggleHelp(Appearance.IsDark) +
+            (Appearance.HighContrast ? " High contrast takes priority." : "");
+        ToolTip.SetTip(AppearanceButton, label + Environment.NewLine + help);
+        AutomationProperties.SetHelpText(AppearanceButton, help);
         AutomationProperties.SetName(AppearanceButton, label);
         if (Appearance.Warning is { } warning && !Busy) Tell(warning);
         if (OperatingSystem.IsWindows())

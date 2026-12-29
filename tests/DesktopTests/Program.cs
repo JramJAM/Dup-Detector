@@ -320,9 +320,9 @@ internal static class Program
         await Wait(() => life.Windows.Any(d => d.Title == "Compare versions" &&
             d.GetVisualDescendants().OfType<Image>().Count(i => i.Source != null) == 2));
         var comparison = life.Windows.Single(d => d.Title == "Compare versions");
-        w.Appearance.Select("light");
+        w.Appearance.Library.Switch(AppAppearance.Light);
         await Wait(() => comparison.ActualThemeVariant == ThemeVariant.Light && w.ActualThemeVariant == ThemeVariant.Light);
-        w.Appearance.Select("dark");
+        w.Appearance.Library.Switch(AppAppearance.Dark);
         await Wait(() => comparison.ActualThemeVariant == ThemeVariant.Dark);
         await Accept("Next");
         await Accept("Close");
@@ -347,10 +347,10 @@ internal static class Program
             Require(!allowButton.IsEnabled, "visual consent starts unchecked");
             if (!allow)
             {
-                w.Appearance.Select("light");
+                w.Appearance.Library.Switch(AppAppearance.Light);
                 await Wait(() => dialog.ActualThemeVariant == ThemeVariant.Light);
                 Require(!allowButton.IsEnabled, "theme changes preserve consent");
-                w.Appearance.Select("dark");
+                w.Appearance.Library.Switch(AppAppearance.Dark);
             }
             if (allow) dialog.GetVisualDescendants().OfType<CheckBox>().Single().IsChecked = true;
             await Accept(allow ? "Allow this run" : "Cancel");

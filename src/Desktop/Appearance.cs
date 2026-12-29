@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Styling;
@@ -9,7 +10,7 @@ using Microsoft.Win32;
 
 namespace DupDetector;
 
-internal sealed class Appearance : IDisposable
+internal sealed partial class Appearance : IDisposable
 {
     private readonly Application app = Application.Current!;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(2) };
@@ -20,39 +21,55 @@ internal sealed class Appearance : IDisposable
     public event Action? Changed;
     public bool HighContrast => last?.High == true;
     public bool IsDark => app.ActualThemeVariant == ThemeVariant.Dark;
-    public bool UseMica => last?.Mica == true && Library.Current == null;
+    public bool UseMica => last?.Mica == true && Library.Selected == null;
     public string? Warning => Library.Warning;
 
     public Appearance(string directory)
     {
         Library = new ThemeLibrary(directory);
+        Library.Changed += ApplyChoice;
+        Library.AppearanceChanging += BeginFade;
         Refresh(Desktop(), force: true);
         app.ActualThemeVariantChanged += VariantChanged;
         timer.Tick += Poll;
         timer.Start();
     }
 
-    public void Toggle()
-    {
-        if (!HighContrast) Select(IsDark ? "light" : "dark");
-    }
+    private void ApplyChoice() => Refresh(Desktop(), force: true);
+    public void Toggle(bool reset = false) => Library.ToggleAppearance(IsDark, reset);
 
-    public Task ShowPickerAsync(Window owner) => new ThemePicker(this) { Icon = owner.Icon }.ShowDialog(owner);
+    internal Task WithScrim(Window owner, Func<Task> show) =>
+        WithScrim(owner, async () => { await show(); return true; });
 
-    internal void Select(string id)
+    internal async Task<T> WithScrim<T>(Window owner, Func<Task<T>> show)
     {
-        if (Library.Select(id)) Refresh(Desktop(), force: true);
-        else Changed?.Invoke();
-    }
-
-    internal void Remove(string id)
-    {
-        if (Library.Remove(id)) Refresh(Desktop(), force: true);
-        else Changed?.Invoke();
+        if (OverlayLayer.GetOverlayLayer(owner) is not { } layer) return await show();
+        var scrim = new Border { IsHitTestVisible = false };
+        void Dim()
+        {
+            var theme = HighContrast ? null : Library.Selected;
+            scrim.Background = theme == null ? null : new SolidColorBrush(theme["modalScrim"], theme.ScrimOpacity);
+            scrim.Width = owner.ClientSize.Width;
+            scrim.Height = owner.ClientSize.Height;
+        }
+        void Resize(object? sender, SizeChangedEventArgs e) => Dim();
+        Dim();
+        layer.Children.Add(scrim);
+        owner.SizeChanged += Resize;
+        Changed += Dim;
+        try { return await show(); }
+        finally
+        {
+            owner.SizeChanged -= Resize;
+            Changed -= Dim;
+            layer.Children.Remove(scrim);
+        }
     }
 
     public void Dispose()
     {
+        Library.Changed -= ApplyChoice;
+        Library.AppearanceChanging -= BeginFade;
         timer.Stop();
         timer.Tick -= Poll;
         app.ActualThemeVariantChanged -= VariantChanged;
@@ -121,16 +138,16 @@ internal sealed class Appearance : IDisposable
         applying = true;
         try
         {
-            var theme = Library.Current;
+            var theme = Library.Selected;
             if (force || state.High || HighContrast)
             {
                 app.RequestedThemeVariant = state.High ? state.Dark ? ThemeVariant.Dark : ThemeVariant.Light :
-                    Library.Selected switch
+                    theme != null ? theme.Dark ? ThemeVariant.Dark : ThemeVariant.Light :
+                    Library.Mode switch
                     {
-                        "system" => ThemeVariant.Default,
-                        "light" => ThemeVariant.Light,
-                        "dark" => ThemeVariant.Dark,
-                        _ => theme!.Dark ? ThemeVariant.Dark : ThemeVariant.Light
+                        AppAppearance.Light => ThemeVariant.Light,
+                        AppAppearance.Dark => ThemeVariant.Dark,
+                        _ => ThemeVariant.Default
                     };
             }
             last = state;
@@ -138,8 +155,8 @@ internal sealed class Appearance : IDisposable
             next["JamFontSize"] = 14 * Math.Clamp(state.Scale / 100.0, 1, 2.25);
             // A single app-level overlay keeps owned windows and Fluent popups in sync.
             var dictionaries = app.Resources.MergedDictionaries;
-            if (overlay != null) dictionaries.Remove(overlay);
             dictionaries.Add(next);
+            if (overlay != null) dictionaries.Remove(overlay);
             overlay = next;
         }
         finally { applying = false; }

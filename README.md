@@ -80,23 +80,29 @@ The app returns pictures to their original locations. If a name is already in us
 
 ### Change the appearance
 
-The two buttons beside **JAM Dup Detector** change how the app looks. The **sun** means light mode is on. The **moon** means dark mode is on. Select that button to switch modes. The app remembers your choice when you reopen it.
+The **sun** or **moon** beside the app name shows the current light or dark mode. Click it to switch to the other version of a paired theme. With an unpaired theme, the button switches to the opposite standard mode. Right-click or Shift-click the button to restore **System Default** and follow your desktop. High contrast takes priority.
 
-Open the **palette** to choose **System Default** and follow your desktop again. This is the starting setting. Your desktop’s high contrast setting takes priority when available.
+Open the **palette** to see **Color themes**. The library starts with 13 themes, each with a light and a dark version.
 
-![Color themes showing System Default and four imported examples with Midnight Tide selected](docs/screenshots/appearance.png)
+![Color themes with Apple Dark selected, a System Default card and separate moon buttons for previewing each pair](docs/screenshots/appearance.png)
 
-The themes above are examples. Your library starts empty. To add your own colors, use a JAM Theme Builder version 2 JSON file.
+- Click the sun or moon **inside a card** to preview its other version. Your app colors stay the same. A fixed Light or Dark label means the theme has no available partner.
+- Select a card to apply and remember the version on display. A check mark identifies the active version. Choose **Done** to return to your pictures.
+- Use **Tab** to reach a card or its preview button. With a card focused, the arrow keys, **Home** and **End** move and apply the selection. **Enter** or **Space** activates the focused control. **Esc** cancels a removal or closes the dialog.
 
-1. Open the **palette** and select **Add/remove themes**.
-2. Choose **Add themes…** and open a theme or collection. The app skips themes you already have.
-3. Select **Back**, then choose a preview. Its colors apply immediately and are saved. Select **Done** to return to your pictures.
+### Add, export or remove themes
 
-To remove a theme, open **Add/remove themes**, select **Remove** beside its name and choose **Confirm remove**. This leaves the original file alone. Removing the active theme restores **System Default**. You can use **Tab** to move between buttons, **Enter** to select one and **Esc** to go back or close the palette.
+Open **Color themes** and select **Add/remove themes**. Each version has its own row.
+
+- Choose **Add themes…** to open a local JAM Theme Builder JSON theme or collection. Existing IDs are skipped. Import both linked versions to see them on one card. Choose **Close** to return to the picker.
+- Use **…** beside a version to export that theme, both linked versions together or both separately. **Export collection…** saves the whole library. Choose a new filename or an empty folder. Existing files are left alone.
+- Choose **Remove…**, then **Remove** to confirm. Removing the active version restores **System Default**. The original file stays intact. To restore missing built-in themes, add `app/assets/JAM Themes.json` from the portable folder.
+
+The first upgrade to this picker replaces the previous theme list with the 13 built-in pairs. The old `appearance.dat` stays in your profile. You can add your original JSON files again. Later upgrades keep your choices, additions and removals.
 
 ### Privacy and storage
 
-The app keeps your appearance choice and local copies of imported theme names, IDs, colors and color assignments in your user profile. The saved appearance does not include the original theme file location, picture names or scan folders.
+The app stores your selection separately from your local theme collection. Imported themes keep their descriptions and extra fields. Check those details before sharing an export. Dup Detector does not add scan folders or picture names to theme files.
 
 The app processes pictures locally. It does not upload them, send usage reports or save a scan history, thumbnail library or list of recent folders. **Activity** shows recent results and issues in memory. Choosing a folder again or closing the app clears that list.
 
@@ -121,7 +127,7 @@ Keep the entire portable **JAM Dup Detector** folder together, including its low
 ## Troubleshooting
 
 - **The window won’t open on Wayland** — If your desktop also has XWayland, open a terminal in the portable folder and run `env -u WAYLAND_DISPLAY "./JAM Dup Detector"` to use XWayland for that launch.
-- **A theme won’t load** — Choose a local JAM version 2 JSON theme or collection up to 2 MiB. The library holds up to 256 themes. If another window changed your saved colors, close and reopen the app before trying again.
+- **A theme won’t load** — Choose a local JAM Theme Builder JSON file. Each file and the saved collection must fit within 16 MiB. If another window changed your saved colors, close and reopen the app before trying again.
 - **No matches** — Check the starting folder and **Include subfolders**. Try **Visual matches** for resized or recompressed copies. Cropping, strong compression, changed colors or fine detail can prevent a match. If **Activity** reports too many possible matches, scan smaller folders.
 - **A picture needs review** — Small or transparent pictures, extreme resizing, uncertain quality or competing matches can require a human decision. The app can miss a change. Compare originals before permanently deleting a version.
 - **Files skipped** — Open **Activity**. Close programs editing or locking the pictures and scan again. Links, junctions, hard links, unreadable files and unrecognized image headers are skipped.

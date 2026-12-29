@@ -7,14 +7,23 @@ namespace DupDetector;
 
 internal sealed class ThemeProfile
 {
-    internal const int MaxBytes = 2 * 1024 * 1024;
-    private const string FileName = "appearance.dat";
+    private const int MaxBytes = ThemeFile.MaxBytes;
+    // Keep the old combined DPAPI profile intact. Versioned stores let a
+    // fresh installation and an upgrade start with the same library.
+    internal const string Legacy = "appearance.dat";
+    internal const string Preference = "appearance-v1.dat";
+    internal const string Collection = "color-themes-v1.json";
+    private readonly string fileName;
+    private bool Protect => OperatingSystem.IsWindows() && fileName != Collection;
+    internal string FilePath => Path.Combine(directory, fileName);
     private readonly string directory;
     private byte[]? original;
 
-    internal ThemeProfile(string directory)
+    internal ThemeProfile(string directory, string fileName)
     {
         if (!Path.IsPathFullyQualified(directory)) throw new DirectoryNotFoundException();
+        if (fileName is not (Legacy or Preference or Collection)) throw new ArgumentException(nameof(fileName));
+        this.fileName = fileName;
         this.directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
     }
 
@@ -54,16 +63,17 @@ internal sealed class ThemeProfile
         if (!Directory.Exists(directory)) return null;
         using var paths = new Paths();
         var parent = paths.Hold(directory);
-        byte[]? stored = ReadCurrent(parent, Path.Combine(directory, FileName));
+        byte[]? stored = ReadCurrent(parent, FilePath);
         if (stored == null) return null;
         original = SHA256.HashData(stored);
-        byte[] data = OperatingSystem.IsWindows() ? WindowsData(stored, protect: false) : stored;
+        byte[] data = Protect ? WindowsData(stored, protect: false) : stored;
         if (data.Length > MaxBytes) throw new InvalidDataException();
         return data;
     }
 
     internal bool TrySave(byte[] data)
     {
+        if (data.Length > MaxBytes) throw new InvalidDataException("The file exceeds 16 MiB.");
         // Serialize writers across app instances, then compare the complete
         // previous file. This also detects changes that retain a revision ID.
         using var gate = new Mutex(false, "JAMDupDetectorAppearance",
@@ -81,8 +91,8 @@ internal sealed class ThemeProfile
             // that the original path still identifies that same directory.
             string target = OperatingSystem.IsLinux()
                 ? $"/proc/self/fd/{parent.DangerousGetHandle()}" : directory;
-            string path = Path.Combine(target, FileName);
-            byte[] stored = OperatingSystem.IsWindows() ? WindowsData(data, protect: true) : data;
+            string path = Path.Combine(target, fileName);
+            byte[] stored = Protect ? WindowsData(data, protect: true) : data;
             var next = SHA256.HashData(stored);
             string temp = Path.Combine(target, $"{Guid.NewGuid():N}.tmp");
             var options = new FileStreamOptions
@@ -104,6 +114,8 @@ internal sealed class ThemeProfile
                 byte[]? current = ReadCurrent(parent, path);
                 if (current == null ? original != null : original == null || !SHA256.HashData(current).SequenceEqual(original))
                     return false;
+                if (current != null && File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly))
+                    throw new UnauthorizedAccessException("This file is read-only.");
                 File.Move(temp, path, overwrite: original != null);
                 created = false;
                 original = next;

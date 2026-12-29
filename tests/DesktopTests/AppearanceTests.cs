@@ -1,7 +1,10 @@
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
+using Avalonia.Input;
+using Avalonia.Automation;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
@@ -130,7 +133,7 @@ internal static class AppearanceTests
         void Saved(string id, int count)
         {
             var loaded = new ThemeLibrary(profile);
-            Check(loaded.Warning == null && loaded.Selected == id && loaded.Themes.Count == count &&
+            Check(loaded.Warning == null && (loaded.Selected?.Id ?? loaded.Mode.ToString().ToLowerInvariant()) == id && loaded.Themes.Count == 26 + count &&
                 loaded.HasSavedSelection, "saved selection and theme count");
         }
 
@@ -146,9 +149,27 @@ internal static class AppearanceTests
         }
 
         static Button Card(ThemePicker dialog, string id) =>
-            dialog.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Tag, id));
+            dialog.Cards.Single(c => (c.Preview?.Current.Id ?? "system") == id).Option;
 
-        Check(library.Themes.Count == 0 && !library.HasSavedSelection && library.Selected == "system" &&
+        static void KeyPress(Button button, Key key)
+        {
+            var e = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, Source = button };
+            button.RaiseEvent(e);
+            Check(e.Handled, $"key {key}");
+        }
+
+        static void Release(Button button, MouseButton mouse, KeyModifiers modifiers)
+        {
+            using var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+            var kind = mouse == MouseButton.Right ? PointerUpdateKind.RightButtonReleased : PointerUpdateKind.LeftButtonReleased;
+            var release = new PointerReleasedEventArgs(button, pointer, button, new Point(5, 5), 1,
+                new PointerPointProperties(RawInputModifiers.None, kind), modifiers, mouse);
+            button.RaiseEvent(release);
+            if (mouse == MouseButton.Left) Click(button);
+            else Check(release.Handled, "right-click handled");
+        }
+
+        Check(library.Themes.Count == 26 && !library.HasSavedSelection && library.Selected == null &&
             !new ThemeLibrary(profile).HasSavedSelection && !File.Exists(source), "clean isolated theme profile");
         Check(!appearance.HighContrast, "ordinary theme session required");
         var demos = new[]
@@ -177,28 +198,92 @@ internal static class AppearanceTests
             await Wait(() => appearance.IsDark && ReferenceEquals(icon.Data, w.FindResource("MoonIcon")), "dark moon restored");
             Saved("dark", 0);
 
+            var picker = await OpenPicker();
+            Check(picker.Cards.Count == 14 && picker.Cards.Skip(1).All(c => c.Toggle != null && c.Preview!.Current.Dark),
+                "all paired cards initially dark");
+            var first = picker.Cards[1];
+            var dark = first.Preview!.Current;
+            var light = first.Preview.Alternate!;
+            Click(first.Toggle!);
+            Check(first.Preview.Current == light && library.Selected == null && appearance.IsDark, "preview only");
+            Saved("dark", 0);
+            Click(first.Option);
+            Check(!appearance.IsDark && first.Check.IsVisible && picker.Cards.Skip(1).All(c => !c.Preview!.Current.Dark),
+                "apply preview and synchronize");
+            Saved(light.Id, 0);
+            var dim = OverlayLayer.GetOverlayLayer(w)?.Children.OfType<Border>().SingleOrDefault();
+            Check(dim?.Background is ISolidColorBrush shade && shade.Color == light["modalScrim"] &&
+                Math.Abs(shade.Opacity - light.ScrimOpacity) < .001 && !dim.IsHitTestVisible, "live dialog dimming");
+            Click(first.Toggle!);
+            Check(!first.Check.IsVisible && library.Selected == light, "selection check follows displayed variant");
+            KeyPress(first.Option, Key.Enter);
+            Check(first.Check.IsVisible && appearance.IsDark, "enter applies dark partner");
+            Saved(dark.Id, 0);
+            await Capture(picker, captures);
+            picker.Width = 455;
+            await Wait(() => picker.Columns == 1, "compact picker");
+            KeyPress(first.Option, Key.End);
+            Check(library.Selected == picker.Cards[^1].Preview!.Current, "end selects last");
+            KeyPress(picker.Cards[^1].Option, Key.Home);
+            Saved("system", 0);
+            KeyPress(picker.Cards[0].Option, Key.Down);
+            KeyPress(first.Option, Key.Right);
+            Check(library.Selected == picker.Cards[2].Preview!.Current, "arrow navigation");
+            KeyPress(picker.Cards[2].Option, Key.Escape);
+            await Wait(() => !picker.IsVisible, "escape dismisses picker");
+
+            library.Select(dark.Id);
+            Click(toggle);
+            Saved(light.Id, 0);
+            Click(toggle);
+            Saved(dark.Id, 0);
+            Release(toggle, MouseButton.Right, KeyModifiers.None);
+            Saved("system", 0);
+            library.Select(light.Id);
+            Release(toggle, MouseButton.Left, KeyModifiers.Shift);
+            Saved("system", 0);
+
+            var folder = Directory.CreateDirectory(Path.Combine(scratch, "export")).FullName;
+            ThemeManager.ExportFiles(folder, ("light.json", library.Export(light.Id)), ("dark.json", library.Export(dark.Id)));
+            try
+            {
+                ThemeManager.ExportFiles(folder, ("new.json", library.Export()), ("dark.json", library.Export()));
+                Check(false, "existing export overwritten");
+            }
+            catch (IOException) { }
+            Check(!File.Exists(Path.Combine(folder, "new.json")) &&
+                File.ReadAllBytes(Path.Combine(folder, "dark.json")).SequenceEqual(library.Export(dark.Id)), "safe separate files");
+            library.Switch(AppAppearance.Dark);
             File.WriteAllText(source, document);
-            library.Import(source);
-            library.Import(source);
-            Check(library.Themes.Select(t => t.Id).SequenceEqual(["tide", "grove", "violet", "rose"]),
+            picker = await OpenPicker();
+            Click(picker.Cards[1].Toggle!);
+            Click(ActionButton(picker, "Add/remove themes"));
+            await Wait(() => picker.OwnedWindows.OfType<ThemeManager>().Any(d => d.IsVisible), "open manager");
+            var manager = picker.OwnedWindows.OfType<ThemeManager>().Single();
+            await manager.Import(source);
+            await manager.Import(source);
+            var menus = manager.GetVisualDescendants().OfType<Button>().Select(b => b.Flyout).OfType<MenuFlyout>().ToList();
+            Check(menus.Count == 30 && menus[0].ItemsSource!.Cast<MenuItem>().Count() == 3 &&
+                menus[^1].ItemsSource!.Cast<MenuItem>().Count() == 1, "linked and unpaired export menus");
+            Check(library.Themes.Skip(26).Select(t => t.Id).SequenceEqual(["tide", "grove", "violet", "rose"]),
                 "four synthetic themes without duplicates");
             Saved("dark", 4);
-
-            var picker = await OpenPicker();
+            Click(ActionButton(manager, "Close"));
+            await Wait(() => !manager.IsVisible, "close manager");
+            Check(Card(picker, light.Id) != null, "manual preview survives imports");
             Click(Card(picker, "tide"));
             await Wait(() => Card(picker, "tide").Classes.Contains("chosen") && appearance.IsDark &&
                 HasBackground(w, "#101D2C") && HasBackground(picker, "#101D2C"), "live dark theme and picker");
             Saved("tide", 4);
-            Check(library.Themes.All(t => Card(picker, t.Id).Bounds.Width > 200), "preview layout");
-            await Capture(picker, captures);
+            Check(picker.Cards.All(c => c.Option.Bounds.Width > 200), "preview layout");
             // Simulate a desktop accessibility event without changing the host.
             var contrast = new Appearance.DesktopState(true, true, false, 200, Colors.Blue,
                 Colors.Black, Colors.White, Colors.Yellow, Colors.Black);
             appearance.Refresh(contrast);
             w.UpdateLayout();
             Header();
-            Check(!toggle.IsEnabled && HasBackground(picker, "#000000") && w.FontSize == 28 &&
-                library.Selected == "tide", "contrast mode takes priority without replacing custom choice");
+            Check(picker.Cards.Skip(1).All(c => !c.Sample!.IsVisible) && HasBackground(picker, "#000000") && w.FontSize == 28 &&
+                library.Selected?.Id == "tide", "contrast mode takes priority without replacing custom choice");
             appearance.Refresh(contrast with { High = false, Scale = 100 });
             await Wait(() => toggle.IsEnabled && HasBackground(w, "#101D2C"), "custom colors resume");
 
@@ -207,7 +292,7 @@ internal static class AppearanceTests
                 HasBackground(picker, "#F5F6E6"), "light palette updates both windows");
             Saved("grove", 4);
             Click(Card(picker, "system"));
-            await Wait(() => library.Selected == "system" && library.Current == null &&
+            await Wait(() => library.Mode == AppAppearance.System && library.Selected == null &&
                 (app.RequestedThemeVariant == null || app.RequestedThemeVariant == ThemeVariant.Default),
                 "system preference restored");
             Saved("system", 4);
@@ -218,10 +303,10 @@ internal static class AppearanceTests
             var license = new LicenseWindow(w);
             var closed = license.ShowDialog(w);
             await Wait(() => license.IsVisible && HasBackground(license, "#20192F"), "dialog inherits dark palette");
-            appearance.Select("tide");
+            library.Select("tide");
             await Wait(() => HasBackground(license, "#101D2C") && HasBackground(w, "#101D2C"),
                 "open dialog updates between two dark themes");
-            appearance.Select("rose");
+            library.Select("rose");
             await Wait(() => license.ActualThemeVariant == ThemeVariant.Light && HasBackground(license, "#FFF2E8")
                 && HasBackground(w, "#FFF2E8"), "open dialog switches to light");
             Click(ActionButton(license, "Close"));
@@ -230,20 +315,23 @@ internal static class AppearanceTests
             picker = await OpenPicker();
             Check(Card(picker, "rose").Classes.Contains("chosen"), "selected card on reopen");
             Click(ActionButton(picker, "Add/remove themes"));
-            await Wait(() => picker.GetVisualDescendants().OfType<Button>().Any(b => Equals(b.Content, "Remove")),
-                "theme manager opens");
-            Click(ActionButton(picker, "Remove"));
-            Click(ActionButton(picker, "Cancel"));
+            await Wait(() => picker.OwnedWindows.OfType<ThemeManager>().Any(d => d.IsVisible), "theme manager reopens");
+            manager = picker.OwnedWindows.OfType<ThemeManager>().Single();
+            Button Request(string id) => manager.GetVisualDescendants().OfType<Button>().Single(b =>
+                Equals(b.Content, "Remove…") && AutomationProperties.GetName(b)!.EndsWith($"({id})"));
+            Click(Request("rose"));
+            Click(ActionButton(manager, "Cancel"));
             Saved("rose", 4);
             for (int remaining = 3; remaining >= 0; remaining--)
             {
-                Click(ActionButton(picker, "Remove"));
-                Click(ActionButton(picker, "Confirm remove"));
-                await Wait(() => library.Themes.Count == remaining, "remove confirmed theme");
+                Click(Request(library.Themes[26].Id));
+                Click(ActionButton(manager, "Remove"));
+                await Wait(() => library.Themes.Count == 26 + remaining, "remove confirmed theme");
                 Saved(remaining == 0 ? "system" : "rose", remaining);
             }
             Check(File.ReadAllText(source) == document, "removal preserves original JSON");
-            Click(ActionButton(picker, "Back"));
+            Click(ActionButton(manager, "Close"));
+            await Wait(() => !manager.IsVisible, "close manager after removal");
             Click(ActionButton(picker, "Done"));
             await Wait(() => !picker.IsVisible, "manager dismissed");
             Console.WriteLine("PASS appearance controls, theme import, live dialogs, persistence and removal");
@@ -253,7 +341,7 @@ internal static class AppearanceTests
             foreach (var owned in w.OwnedWindows.OfType<Window>().Where(d => d is ThemePicker or LicenseWindow).ToArray())
                 owned.Close();
             w.Width = originalWidth;
-            appearance.Select("dark");
+            library.Switch(AppAppearance.Dark);
             if (File.Exists(source)) File.Delete(source);
         }
         await Wait(() => appearance.IsDark && w.ActualThemeVariant == ThemeVariant.Dark &&

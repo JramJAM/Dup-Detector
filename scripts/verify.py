@@ -1,6 +1,7 @@
 """Verify a clean copy of tracked inputs, never a user's portable install."""
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -104,15 +105,28 @@ def verify(output):
                      "coreclr.dll" if WINDOWS else "libcoreclr.so"):
             if not (folder / "app" / file).stat().st_size:
                 raise RuntimeError(f"Empty runtime file {file}")
+        asset = (folder / "app/assets/JAM Themes.json").read_bytes()
+        if asset != Path("assets/JAM Themes.json").read_bytes() or hashlib.sha256(asset).hexdigest() != (
+                "df238752347d2ee49eba945cb3367971075f4983d7bc2478371c96f78cb1cc0f"):
+            raise RuntimeError("Bundled JAM Themes differ from the reviewed collection")
         profile = Path(temp) / "profile"
         sentinel = profile / NAME / "preserve.txt"
         sentinel.parent.mkdir(parents=True)
         sentinel.write_bytes(b"existing user data")
         smoke(folder, profile)
+        library = sentinel.parent / "color-themes-v1.json"
+        data = json.loads(library.read_bytes())
+        if data["themes"] != json.loads(asset)["themes"]:
+            raise RuntimeError("The packaged app did not install all 26 variants")
+        data["themes"].pop()
+        data["testMetadata"] = True
+        library.write_text(json.dumps(data), encoding="utf-8")
         # The portable upgrade procedure replaces the program folder as a unit.
         folder.rename(Path(temp) / "previous")
         shutil.copytree(Path(temp) / "previous", folder)
         smoke(folder, profile)
+        if json.loads(library.read_bytes()) != data:
+            raise RuntimeError("Portable upgrade changed the user's theme library")
         if sentinel.read_bytes() != b"existing user data":
             raise RuntimeError("Profile changed during portable upgrade")
     with archive.open("rb") as stream:

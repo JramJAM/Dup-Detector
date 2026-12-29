@@ -51,6 +51,14 @@ The shared desktop startup tries Avalonia's Wayland backend when `WAYLAND_DISPLA
 
 The visual suite encodes its own pictures with SkiaSharp. It covers format detection, resizing, compression, orientation, localized edits, uncertain matches, preferred formats and stale files. Pass a folder such as `-- build/captures` after the desktop test command to capture the dark-mode views. Use an isolated profile. Review each resulting image for private details before including it in documentation.
 
+## Color themes
+
+Both platforms ship the same LF-encoded `assets/JAM Themes.json`. The package check pins its SHA-256 and compares the installed records with the extracted asset. When updating that collection, review the new IDs and update the expected hash and pair count in the tests.
+
+Use a temporary profile for tests. On first launch the app creates `color-themes-v1.json` in its own local data folder. The versioned filename separates the new library from the old combined `appearance.dat`. Only a standard mode can migrate from that file. The new `appearance-v1.dat` preference is separate and protected with DPAPI on Windows. The `jamDefaultThemes` list records offered IDs so an upgrade can offer new variants without restoring removed ones. Exports omit this private list. Keep all profile files out of packages.
+
+The JSON validation, pairing, previews and export conventions follow JAM Theme Builder. The desktop suite tests these locally, including malformed files, stale writes, profile migration, high contrast and keyboard selection. For an independent compatibility check, open single, paired and whole exports in Theme Builder and verify that saving preserves the theme records.
+
 ## Portable builds
 
 ```powershell

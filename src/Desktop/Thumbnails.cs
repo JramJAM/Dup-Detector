@@ -131,7 +131,7 @@ internal sealed partial class MainWindow
         dialog.Content = body;
         runningPreviews.Add(Show(left, choice.Keeper, 0));
         ShowOther(0);
-        bool useRight = await dialog.ShowDialog<bool>(this);
+        bool useRight = await Appearance.WithScrim(this, () => dialog.ShowDialog<bool>(this));
         lifetime.Cancel();
         foreach (var image in images.Values) image.Dispose();
         if (useRight) { choice.Protect(others[index]); Draw(); }

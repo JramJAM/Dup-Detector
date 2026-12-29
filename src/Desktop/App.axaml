@@ -35,7 +35,9 @@
       <Setter Property="Margin" Value="0,0,8,0" />
     </Style>
     <Style Selector="Button.preview">
-      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource JamCardStrokeColorDefaultBrush}"/>
+      <Setter Property="CornerRadius" Value="12"/>
+      <Setter Property="VerticalAlignment" Value="Stretch"/>
       <Setter Property="Background" Value="{DynamicResource JamCardBackgroundFillColorDefaultBrush}"/>
       <Setter Property="Foreground" Value="{DynamicResource JamForeground}"/>
       <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -43,7 +45,12 @@
       <Setter Property="Padding" Value="12,10" />
       <Setter Property="BorderThickness" Value="2" />
     </Style>
+    <Style Selector="Button.preview:pointerover /template/ ContentPresenter, Button.preview:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource JamCardBackgroundFillColorDefaultBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource JamForeground}"/>
+    </Style>
     <Style Selector="Button.preview.chosen">
+      <Setter Property="BorderThickness" Value="3"/>
       <Setter Property="BorderBrush" Value="{DynamicResource JamAccentTextFillColorPrimaryBrush}" />
     </Style>
   </Application.Styles>

@@ -96,7 +96,7 @@ internal sealed partial class MainWindow
         Dispatcher.UIThread.Post(() =>
         {
             if (IsVisible && IsActive && !OwnedWindows.OfType<LicenseWindow>().Any())
-                _ = new LicenseWindow(this).ShowDialog(this);
+                _ = Appearance.WithScrim(this, () => new LicenseWindow(this).ShowDialog(this));
         });
     }
 }

@@ -60,7 +60,7 @@
               <PathIcon x:Name="AppearanceIcon" Data="{StaticResource MoonIcon}" Margin="0"/>
             </Button>
             <Button x:Name="PaletteButton" Classes="plain" AutomationProperties.Name="Color themes"
-                    ToolTip.Tip="Color themes and System Default">
+                    ToolTip.Tip="Color themes">
               <PathIcon Data="{StaticResource PaletteIcon}" Margin="0"/>
             </Button>
           </StackPanel>

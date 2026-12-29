@@ -54,7 +54,8 @@ internal sealed partial class MainWindow : Window
         {
             try
             {
-                var folders = await StorageProvider.OpenFolderPickerAsync(new() { Title = "Choose an image folder" });
+                var folders = await Appearance.WithScrim(this, () =>
+                    StorageProvider.OpenFolderPickerAsync(new() { Title = "Choose an image folder" }));
                 if (folders.Count == 0) return;
                 using var folder = folders[0];
                 if (folder.TryGetLocalPath() is string path) OpenFolder(path);
@@ -258,7 +259,7 @@ internal sealed partial class MainWindow : Window
             : Rows("Auto,Auto,*,Auto", heading, Label(message), details, buttons);
         body.Margin = new Thickness(24);
         dialog.Content = body;
-        return await dialog.ShowDialog<bool>(this);
+        return await Appearance.WithScrim(this, () => dialog.ShowDialog<bool>(this));
     }
 
     private static TextBlock Label(string text, double size = 14, bool bold = false, string? style = null)
