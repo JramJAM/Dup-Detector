@@ -204,7 +204,17 @@ internal static class AppearanceTests
             var first = picker.Cards[1];
             var dark = first.Preview!.Current;
             var light = first.Preview.Alternate!;
+            void CheckSample(JamTheme candidate)
+            {
+                var sample = first.Sample!;
+                Check(!sample.IsHitTestVisible && sample.GetVisualDescendants().OfType<PathIcon>().Any() &&
+                    sample.GetVisualDescendants().OfType<TextBlock>().Single().Text == "Scan folder" &&
+                    sample.Children[0] is Border { Background: ISolidColorBrush fill } &&
+                    fill.Color == candidate["appBackground"], "scan miniature follows the candidate");
+            }
+            CheckSample(dark);
             Click(first.Toggle!);
+            CheckSample(light);
             Check(first.Preview.Current == light && library.Selected == null && appearance.IsDark, "preview only");
             Saved("dark", 0);
             Click(first.Option);
