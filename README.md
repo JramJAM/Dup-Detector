@@ -94,11 +94,11 @@ Open the **palette** to see **Color themes**. The library starts with 13 themes,
 
 Open **Color themes** and select **Add/remove themes**. Each version has its own row.
 
-- Choose **Add themes…** to open a local JAM Theme Builder JSON theme or collection. Existing IDs are skipped. Import both linked versions to see them on one card. Choose **Close** to return to the picker.
+- Choose **Add themes…** to open a local JAM Theme Builder JSON theme or collection. The first successful import creates `User Themes.json` in your personal settings folder. The app skips identical copies and IDs already in your personal file. If a different version uses a built-in theme’s ID, your personal version takes priority. Import both linked versions to see them on one card. Choose **Close** to return to the picker.
 - Use **…** beside a version to export that theme, both linked versions together or both separately. **Export collection…** saves the whole library. Choose a new filename or an empty folder. Existing files are left alone.
-- Choose **Remove…**, then **Remove** to confirm. Removing the active version restores **System Default**. The original file stays intact. To restore missing built-in themes, add `app/assets/JAM Themes.json` from the portable folder.
+- Choose **Remove…**, then **Remove** to confirm. Removing the active version restores **System Default**. This edits the file that contains the version, including `app/assets/JAM Themes.json` for built-in colors. Removing a personal version reveals any built-in version with the same ID.
 
-The first upgrade to this picker replaces the previous theme list with the 13 built-in pairs. The old `appearance.dat` stays in your profile. You can add your original JSON files again. Later upgrades keep your choices, additions and removals.
+The picker reads both files each time it opens. Replacing `app/assets/JAM Themes.json` changes the built-in list and can bring back removed themes. Your personal file stays separate. Older combined collections stay on disk but no longer load automatically. Use **Add themes…** to bring back themes you want.
 
 ### Privacy and storage
 
@@ -119,6 +119,8 @@ Recovery is ordinary storage, without separate encryption. Anyone who can read t
 
 ## Installation
 
+Open the [latest release](https://github.com/JramJAM/Dup-Detector/releases/latest). Under **Assets**, download the JAM Dup Detector **Windows ZIP** or **Linux tar.gz** for your computer. Extract the entire archive into a new folder. If you changed the built-in colors, back up your old `app/assets/JAM Themes.json` before replacing the app.
+
 Keep the entire portable **JAM Dup Detector** folder together, including its lowercase **app** folder, documentation and license files. There is no installer.
 
 - **Windows** — Open **JAM Dup Detector.exe** in the portable folder.
@@ -127,7 +129,7 @@ Keep the entire portable **JAM Dup Detector** folder together, including its low
 ## Troubleshooting
 
 - **The window won’t open on Wayland** — If your desktop also has XWayland, open a terminal in the portable folder and run `env -u WAYLAND_DISPLAY "./JAM Dup Detector"` to use XWayland for that launch.
-- **A theme won’t load** — Choose a local JAM Theme Builder JSON file. Each file and the saved collection must fit within 16 MiB. If another window changed your saved colors, close and reopen the app before trying again.
+- **A theme won’t load** — Choose a local JAM Theme Builder JSON file. Each file must fit within 16 MiB. Check that you can write to the file you want to change. If another window changed it, reopen the picker before trying again. If neither file loads, you can still use **System Default** and the standard light and dark modes.
 - **No matches** — Check the starting folder and **Include subfolders**. Try **Visual matches** for resized or recompressed copies. Cropping, strong compression, changed colors or fine detail can prevent a match. If **Activity** reports too many possible matches, scan smaller folders.
 - **A picture needs review** — Small or transparent pictures, extreme resizing, uncertain quality or competing matches can require a human decision. The app can miss a change. Compare originals before permanently deleting a version.
 - **Files skipped** — Open **Activity**. Close programs editing or locking the pictures and scan again. Links, junctions, hard links, unreadable files and unrecognized image headers are skipped.
