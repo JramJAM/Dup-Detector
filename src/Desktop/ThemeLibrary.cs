@@ -79,25 +79,22 @@ internal sealed class PalettePreview(JamTheme current, JamTheme? alternate, int 
 internal sealed class ThemeLibrary
 {
     internal const string DefaultName = "JAM Themes";
-    internal static string DefaultPath
-    {
-        get
-        {
-            string asset = Path.Combine("assets", DefaultName + ".json");
-            string package = Path.Combine(AppContext.BaseDirectory, "app", asset);
-            return File.Exists(package) ? package : Path.Combine(AppContext.BaseDirectory, asset);
-        }
-    }
+    internal static string DefaultPath => Path.Combine(
+        Path.GetDirectoryName(typeof(ThemeLibrary).Assembly.Location)!, "assets", DefaultName + ".json");
 
-    private readonly ThemeProfile? collection, preference;
-    internal string? CollectionPath => collection?.FilePath;
+    private readonly ThemeProfile? preference;
+    private readonly Collection defaults, personal;
+    private readonly Dictionary<string, (Collection Owner, JsonObject Record)> visible = new(StringComparer.OrdinalIgnoreCase);
+    internal string CollectionPath => personal.Path;
+    internal string InstalledPath => defaults.Path;
     internal bool HasSavedSelection { get; private set; }
-    private JsonObject document = new() { ["themes"] = new JsonArray() };
-    private string? unavailable, preferenceWarning, defaultsWarning;
+    private string? preferenceWarning;
+    private bool missingPreference;
     internal IReadOnlyList<JamTheme> Themes { get; private set; } = [];
     internal JamTheme? Selected { get; private set; }
     internal AppAppearance Mode { get; private set; }
-    internal string? Warning => unavailable ?? preferenceWarning ?? defaultsWarning;
+    internal string? Warning => string.Join(" ", new[] { defaults.Error, personal.Error, preferenceWarning }
+        .Where(message => message != null)) is { Length: > 0 } warning ? warning : null;
     internal string CurrentName => Selected?.Name ?? Mode switch
     {
         AppAppearance.Light => "Light mode",
@@ -125,49 +122,56 @@ internal sealed class ThemeLibrary
         }
     }
 
-    public ThemeLibrary(string directory)
+    // Only the view is combined. Each file keeps its own metadata and
+    // optimistic write snapshot, even if the other file is unreadable.
+    private sealed class Collection(string path)
     {
-        bool firstRun = false;
-        try
-        {
-            collection = new ThemeProfile(directory, ThemeProfile.Collection);
-            if (collection.Load() is { } bytes)
-                document = ThemeFile.Parse(bytes);
-            else
-                firstRun = true;
-        }
-        catch (Exception ex) when (FileError(ex))
-        {
-            unavailable = $"Cannot read saved color themes. Check {ThemeProfile.Collection} in the settings folder and restart.";
-        }
+        internal string Path => path;
+        internal ThemeProfile? File { get; private set; }
+        internal JsonObject Document { get; private set; } = Empty();
+        internal JsonArray Items => Document["themes"]!.AsArray();
+        internal string? Error { get; private set; }
+        private static JsonObject Empty() => new() { ["themes"] = new JsonArray() };
 
-        if (unavailable == null)
+        internal void Read()
         {
-            try { LoadDefaults(firstRun); }
+            Error = null;
+            Document = Empty();
+            File = null;
+            try
+            {
+                var store = new ThemeProfile(System.IO.Path.GetDirectoryName(path)!, System.IO.Path.GetFileName(path));
+                var bytes = store.Load();
+                File = store;
+                if (bytes != null) Document = ThemeFile.Parse(bytes);
+            }
             catch (Exception ex) when (FileError(ex))
             {
-                defaultsWarning = $"Cannot load {DefaultName}.json. Check the app's assets folder.";
-            }
-            // A versioned library is the migration marker. Never initialize from
-            // appearance.dat, even if it contains copies of the bundled IDs.
-            if (firstRun && defaultsWarning == null)
-            {
-                try
-                {
-                    if (!collection!.TrySave(ThemeFile.Serialize(document)))
-                    {
-                        // Another launch won the race to create the initial copy.
-                        document = ThemeFile.Parse(collection.Load() ?? throw new IOException());
-                        firstRun = false;
-                    }
-                }
-                catch (Exception ex) when (FileError(ex))
-                {
-                    unavailable = "Cannot save the color theme library. Check your profile permissions and restart.";
-                }
+                Error = $"Cannot read {System.IO.Path.GetFileName(path)}. Repair the file and reopen Color themes.";
             }
         }
-        Refresh();
+
+        internal void Save(JsonObject next, ThemeProfile? checkOwner = null)
+        {
+            if (Error != null || File == null) throw new IOException(Error);
+            try
+            {
+                if (!File.TrySave(ThemeFile.Serialize(next), checkOwner))
+                    throw new IOException("Themes changed in another window. Close and reopen Color themes.");
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                throw new IOException($"{System.IO.Path.GetFileName(path)} or its folder is read-only.", ex);
+            }
+            Document = next;
+        }
+    }
+
+    public ThemeLibrary(string directory, string? defaultPath = null)
+    {
+        defaults = new Collection(defaultPath ?? DefaultPath);
+        personal = new Collection(Path.Combine(directory, ThemeProfile.Personal));
+        Reload();
 
         try
         {
@@ -178,7 +182,7 @@ internal sealed class ThemeLibrary
                 if (choice.StartsWith("theme:", StringComparison.Ordinal))
                 {
                     Selected = Find(choice[6..]);
-                    if (Selected == null) preferenceWarning = "The selected color theme is unavailable. Using System Default.";
+                    if (Selected == null) MissingSelection();
                 }
                 else Mode = choice switch
                 {
@@ -189,11 +193,6 @@ internal sealed class ThemeLibrary
                 };
                 HasSavedSelection = true;
             }
-            else if (firstRun && LegacyMode(directory) is AppAppearance mode)
-            {
-                Mode = mode;
-                SavePreference();
-            }
         }
         catch (Exception ex) when (FileError(ex))
         {
@@ -202,56 +201,43 @@ internal sealed class ThemeLibrary
         }
     }
 
-    private static AppAppearance? LegacyMode(string directory)
+    internal void Reload()
     {
-        try
-        {
-            if (new ThemeProfile(directory, ThemeProfile.Legacy).Load() is not { } bytes) return null;
-            using var legacy = JsonDocument.Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
-            var root = legacy.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("selected", out var selected) ||
-                selected.ValueKind != JsonValueKind.String) return null;
-            return selected.GetString() switch
-            {
-                "dark" => AppAppearance.Dark,
-                "light" => AppAppearance.Light,
-                "system" => AppAppearance.System,
-                _ => null
-            };
-        }
-        catch (Exception ex) when (FileError(ex)) { return null; }
+        defaults.Read();
+        personal.Read();
+        bool changed = Refresh();
+        if (changed && Selected == null) MissingSelection();
+        if (changed) AppearanceChanging?.Invoke();
+        Changed?.Invoke();
     }
 
-    private void LoadDefaults(bool firstRun)
+    private void MissingSelection()
     {
-        var bundled = ThemeFile.Read(DefaultPath)["themes"]!.AsArray();
-        var installed = document["themes"]!.AsArray();
-        var ids = installed.Select(t => t!["id"]!.ToString()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        // Remember even the offered IDs the user later removes. Only genuinely
-        // new bundled variants are added after the one-time replacement.
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (document["jamDefaultThemes"] is JsonArray previous)
-            foreach (var id in previous.OfType<JsonValue>())
-                if (id.TryGetValue<string>(out var value)) seen.Add(value);
-
-        foreach (var item in bundled)
-        {
-            string id = item!["id"]!.ToString();
-            if (seen.Add(id) && (firstRun || document["jamDefaultThemes"] is JsonArray) && !ids.Contains(id))
-                installed.Add(item.DeepClone());
-        }
-        document["jamDefaultThemes"] = new JsonArray(seen.Order(StringComparer.OrdinalIgnoreCase)
-            .Select(id => JsonValue.Create(id)).ToArray());
+        Mode = AppAppearance.System;
+        missingPreference = true;
+        // Keep a recoverable preference while a damaged file may explain
+        // the missing ID. A confirmed removal must not reactivate later.
+        if (defaults.Error == null && personal.Error == null) SavePreference();
+        preferenceWarning = "The selected color theme is unavailable. Using System Default." +
+            (missingPreference && defaults.Error == null && personal.Error == null ? " Could not save System Default." : "");
     }
+
+    internal string OwnerName(string id) => Path.GetFileName(visible[id].Owner.Path);
 
     private static bool FileError(Exception ex) => ex is IOException or InvalidDataException or
         UnauthorizedAccessException or ArgumentException or NotSupportedException or JsonException or CryptographicException;
 
-    private void Refresh()
+    private bool Refresh()
     {
         var active = Selected?.Id;
-        Themes = document["themes"]!.AsArray().Select(node => new JamTheme(node!.AsObject())).ToArray();
+        var previous = active == null ? null : visible[active].Record;
+        visible.Clear();
+        foreach (var source in new[] { defaults, personal })
+            foreach (var record in source.Items.OfType<JsonObject>())
+                visible[record["id"]!.GetValue<string>()] = (source, record);
+        Themes = visible.Values.Select(entry => new JamTheme(entry.Record)).ToArray();
         Selected = active == null ? null : Find(active);
+        return active != null && (Selected == null || !JsonNode.DeepEquals(previous, visible[active].Record));
     }
 
     private JamTheme? Find(string id) => Themes.FirstOrDefault(theme =>
@@ -335,6 +321,7 @@ internal sealed class ThemeLibrary
             if (preference?.TrySave(JsonSerializer.SerializeToUtf8Bytes(choice)) == true)
             {
                 HasSavedSelection = true;
+                missingPreference = false;
                 preferenceWarning = null;
                 return;
             }
@@ -361,17 +348,27 @@ internal sealed class ThemeLibrary
 
     private string Add(JsonArray incoming)
     {
-        if (unavailable != null) return unavailable;
+        if (personal.Error != null) return personal.Error;
         if (incoming.Count == 0) return "This collection has no themes.";
-        var next = document.DeepClone().AsObject();
+        var next = personal.Document.DeepClone().AsObject();
         var items = next["themes"]!.AsArray();
-        var known = Themes.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var item in incoming)
-            if (known.Add(item!["id"]!.GetValue<string>())) items.Add(item.DeepClone());
-        int added = items.Count - Themes.Count;
+        foreach (var item in incoming.OfType<JsonObject>())
+        {
+            string id = item["id"]!.GetValue<string>();
+            if (visible.TryGetValue(id, out var existing) &&
+                (existing.Owner == personal || JsonNode.DeepEquals(existing.Record, item))) continue;
+            items.Add(item.DeepClone());
+        }
+        int added = items.Count - personal.Items.Count;
         int skipped = incoming.Count - added;
-        if (added == 0) return $"Skipped {skipped}. All theme IDs are already in your library.";
-        Save(next);
+        if (added == 0) return $"Skipped {skipped}. All themes are already in your library.";
+        if (missingPreference)
+        {
+            SavePreference();
+            if (missingPreference) return "Could not save System Default. Reopen the app before importing.";
+        }
+        personal.Save(next);
+        if (Refresh()) AppearanceChanging?.Invoke();
         Changed?.Invoke();
         return (added == 1 ? "Added 1 theme." : $"Added {added} themes.") +
             (skipped == 0 ? "" : $" Skipped {skipped} existing {(skipped == 1 ? "ID" : "IDs")}.");
@@ -379,25 +376,16 @@ internal sealed class ThemeLibrary
 
     internal string Remove(string id)
     {
-        if (unavailable != null) return unavailable;
-        var match = Find(id);
-        if (match == null) return "Choose a theme in your library.";
-        bool active = match == Selected;
-        var next = document.DeepClone().AsObject();
-        next["themes"]!.AsArray().RemoveAt(Themes.TakeWhile(x => x != match).Count());
-        try { Save(next); }
+        if (!visible.TryGetValue(id, out var entry)) return "Choose a theme in your library.";
+        bool active = string.Equals(Selected?.Id, id, StringComparison.OrdinalIgnoreCase);
+        var next = entry.Owner.Document.DeepClone().AsObject();
+        next["themes"]!.AsArray().RemoveAt(entry.Owner.Items.IndexOf(entry.Record));
+        try { entry.Owner.Save(next, entry.Owner == defaults ? personal.File : null); }
         catch (Exception ex) when (FileError(ex)) { return $"Could not remove theme. {ex.Message}"; }
+        Refresh();
         if (active) Choose(null, AppAppearance.System, replaced: true);
         else Changed?.Invoke();
         return active ? "Theme removed. System Default selected." : "Theme removed.";
-    }
-
-    private void Save(JsonObject next)
-    {
-        if (!collection!.TrySave(ThemeFile.Serialize(next)))
-            throw new IOException("Saved themes changed in another window. Restart before changing themes.");
-        document = next;
-        Refresh();
     }
 
     internal static bool CanUseName(string name)
@@ -416,22 +404,30 @@ internal sealed class ThemeLibrary
 
     internal byte[] Export(string? id = null, bool linked = false)
     {
-        if (unavailable != null) throw new IOException(unavailable);
-        var copy = new JsonObject();
-        foreach (var (key, value) in document)
-            if (key is not ("jamDefaultThemes" or "themes")) copy[key] = value?.DeepClone();
-
-        var themes = document["themes"]!.AsArray();
-        if (id == null) copy["themes"] = themes.DeepClone();
-        else
+        IEnumerable<Collection> sources = [defaults, personal];
+        IEnumerable<JsonObject> records = visible.Values.Select(entry => entry.Record);
+        if (id != null)
         {
             var chosen = Find(id) ?? throw new InvalidDataException("Choose a theme in your library.");
-            JsonNode Clone(JamTheme theme) => themes[Themes.TakeWhile(t => t != theme).Count()]!.DeepClone();
-            if (linked && Partner(chosen) is { } other)
-                copy["themes"] = chosen.Dark ? new JsonArray(Clone(other), Clone(chosen))
-                    : new JsonArray(Clone(chosen), Clone(other));
-            else copy["themes"] = new JsonArray(Clone(chosen));
+            var first = visible[chosen.Id];
+            if (linked)
+            {
+                var other = Partner(chosen) ?? throw new InvalidDataException("Choose a linked light and dark theme.");
+                var second = visible[other.Id];
+                records = chosen.Dark ? [second.Record, first.Record] : [first.Record, second.Record];
+                if (first.Owner == second.Owner) sources = [first.Owner];
+            }
+            else
+            {
+                sources = [first.Owner];
+                records = [first.Record];
+            }
         }
+        var copy = new JsonObject();
+        foreach (var source in sources)
+            foreach (var (key, value) in source.Document)
+                if (key != "themes") copy[key] = value?.DeepClone();
+        copy["themes"] = new JsonArray(records.Select(record => record.DeepClone()).ToArray());
         return ThemeFile.Serialize(copy);
     }
 }

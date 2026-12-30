@@ -30,6 +30,7 @@ internal sealed class ThemePicker : Window
     public ThemePicker(Appearance appearance)
     {
         this.appearance = appearance;
+        Library.Reload();
         Title = "Color themes  ·  JAM Dup Detector";
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;

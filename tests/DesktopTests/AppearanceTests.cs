@@ -109,6 +109,9 @@ internal static class AppearanceTests
         ContrastChecks();
         var appearance = w.Appearance;
         var library = appearance.Library;
+        int installed = library.Themes.Count;
+        int previews = library.CreatePreviews(true).Count;
+        var originalDefaults = File.ReadAllBytes(library.InstalledPath);
         var toggle = w.FindControl<Button>("AppearanceButton")!;
         var palette = w.FindControl<Button>("PaletteButton")!;
         var icon = w.FindControl<PathIcon>("AppearanceIcon")!;
@@ -132,8 +135,8 @@ internal static class AppearanceTests
 
         void Saved(string id, int count)
         {
-            var loaded = new ThemeLibrary(profile);
-            Check(loaded.Warning == null && (loaded.Selected?.Id ?? loaded.Mode.ToString().ToLowerInvariant()) == id && loaded.Themes.Count == 26 + count &&
+            var loaded = new ThemeLibrary(profile, library.InstalledPath);
+            Check(loaded.Warning == null && (loaded.Selected?.Id ?? loaded.Mode.ToString().ToLowerInvariant()) == id && loaded.Themes.Count == installed + count &&
                 loaded.HasSavedSelection, "saved selection and theme count");
         }
 
@@ -169,8 +172,8 @@ internal static class AppearanceTests
             else Check(release.Handled, "right-click handled");
         }
 
-        Check(library.Themes.Count == 26 && !library.HasSavedSelection && library.Selected == null &&
-            !new ThemeLibrary(profile).HasSavedSelection && !File.Exists(source), "clean isolated theme profile");
+        Check(!File.Exists(library.CollectionPath) && !library.HasSavedSelection && library.Selected == null &&
+            !new ThemeLibrary(profile, library.InstalledPath).HasSavedSelection && !File.Exists(source), "clean isolated theme profile");
         Check(!appearance.HighContrast, "ordinary theme session required");
         var demos = new[]
         {
@@ -199,7 +202,7 @@ internal static class AppearanceTests
             Saved("dark", 0);
 
             var picker = await OpenPicker();
-            Check(picker.Cards.Count == 14 && picker.Cards.Skip(1).All(c => c.Toggle != null && c.Preview!.Current.Dark),
+            Check(picker.Cards.Count == previews + 1 && picker.Cards.Skip(1).All(c => c.Toggle != null && c.Preview!.Current.Dark),
                 "all paired cards initially dark");
             var first = picker.Cards[1];
             var dark = first.Preview!.Current;
@@ -273,9 +276,10 @@ internal static class AppearanceTests
             await manager.Import(source);
             await manager.Import(source);
             var menus = manager.GetVisualDescendants().OfType<Button>().Select(b => b.Flyout).OfType<MenuFlyout>().ToList();
-            Check(menus.Count == 30 && menus[0].ItemsSource!.Cast<MenuItem>().Count() == 3 &&
-                menus[^1].ItemsSource!.Cast<MenuItem>().Count() == 1, "linked and unpaired export menus");
-            Check(library.Themes.Skip(26).Select(t => t.Id).SequenceEqual(["tide", "grove", "violet", "rose"]),
+            Check(menus.Count == installed + 4 &&
+                menus.Count(menu => menu.ItemsSource!.Cast<MenuItem>().Count() == 3) == installed &&
+                menus.Count(menu => menu.ItemsSource!.Cast<MenuItem>().Count() == 1) == 4, "linked and unpaired export menus");
+            Check(library.Themes.Skip(installed).Select(t => t.Id).SequenceEqual(["tide", "grove", "violet", "rose"]),
                 "four synthetic themes without duplicates");
             Saved("dark", 4);
             Click(ActionButton(manager, "Close"));
@@ -322,8 +326,21 @@ internal static class AppearanceTests
             Click(ActionButton(license, "Close"));
             await closed;
 
+            // Change both files while the app stays open. Use only the isolated test copies.
+            Check(File.ReadAllBytes(library.InstalledPath).SequenceEqual(originalDefaults), "imports leave defaults alone");
+            File.Delete(library.InstalledPath);
+            var personal = File.ReadAllText(library.CollectionPath);
+            File.WriteAllText(library.CollectionPath, personal.Replace("Desert Rose", "Summer Rose"));
             picker = await OpenPicker();
-            Check(Card(picker, "rose").Classes.Contains("chosen"), "selected card on reopen");
+            Check(picker.Cards.Count == 5 && library.Selected?.Name == "Summer Rose" &&
+                Card(picker, "rose").Classes.Contains("chosen"), "picker reads both files on reopen");
+            Click(ActionButton(picker, "Done"));
+            await Wait(() => !picker.IsVisible, "close personal picker");
+            Check(!File.Exists(library.InstalledPath), "no regenerated defaults");
+            File.WriteAllBytes(library.InstalledPath, originalDefaults);
+            picker = await OpenPicker();
+            Check(picker.Cards.Count == previews + 5 && Card(picker, "rose").Classes.Contains("chosen"),
+                "restoring defaults leaves active personal theme intact");
             Click(ActionButton(picker, "Add/remove themes"));
             await Wait(() => picker.OwnedWindows.OfType<ThemeManager>().Any(d => d.IsVisible), "theme manager reopens");
             manager = picker.OwnedWindows.OfType<ThemeManager>().Single();
@@ -334,9 +351,9 @@ internal static class AppearanceTests
             Saved("rose", 4);
             for (int remaining = 3; remaining >= 0; remaining--)
             {
-                Click(Request(library.Themes[26].Id));
+                Click(Request(library.Themes[installed].Id));
                 Click(ActionButton(manager, "Remove"));
-                await Wait(() => library.Themes.Count == 26 + remaining, "remove confirmed theme");
+                await Wait(() => library.Themes.Count == installed + remaining, "remove confirmed theme");
                 Saved(remaining == 0 ? "system" : "rose", remaining);
             }
             Check(File.ReadAllText(source) == document, "removal preserves original JSON");
@@ -344,6 +361,15 @@ internal static class AppearanceTests
             await Wait(() => !manager.IsVisible, "close manager after removal");
             Click(ActionButton(picker, "Done"));
             await Wait(() => !picker.IsVisible, "manager dismissed");
+            File.Delete(library.InstalledPath);
+            File.Delete(library.CollectionPath);
+            picker = await OpenPicker();
+            Check(picker.Cards.Count == 1 && picker.Cards[0].Preview == null &&
+                ActionButton(picker, "Add/remove themes").IsEnabled, "only System Default without files");
+            Click(ActionButton(picker, "Done"));
+            await Wait(() => !picker.IsVisible, "empty picker closes");
+            File.WriteAllBytes(library.InstalledPath, originalDefaults);
+            library.Reload();
             Console.WriteLine("PASS appearance controls, theme import, live dialogs, persistence and removal");
         }
         finally

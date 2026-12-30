@@ -53,11 +53,11 @@ The visual suite encodes its own pictures with SkiaSharp. It covers format detec
 
 ## Color themes
 
-Both platforms ship the same LF-encoded `assets/JAM Themes.json`. The package check pins its SHA-256 and compares the installed records with the extracted asset. When updating that collection, review the new IDs and update the expected hash and pair count in the tests.
+The only installed collection is `app/assets/JAM Themes.json`, beside the runtime in the portable build. The app reads it and the local data folder’s `User Themes.json` independently on startup and whenever Color themes opens. New imports go to the personal file. A personal ID takes priority over the same installed ID regardless of case. Removing a theme changes its owning file, so replacing the installed JSON completely replaces the default list.
 
-Use a temporary profile for tests. On first launch the app creates `color-themes-v1.json` in its own local data folder. The versioned filename separates the new library from the old combined `appearance.dat`. Only a standard mode can migrate from that file. The new `appearance-v1.dat` preference is separate and protected with DPAPI on Windows. The `jamDefaultThemes` list records offered IDs so an upgrade can offer new variants without restoring removed ones. Exports omit this private list. Keep all profile files out of packages.
+The separate selection in `appearance-v1.dat` is protected with DPAPI on Windows. Previous combined files remain untouched and inactive. Keep all profile files out of packages. Use disposable copies of both collections when testing removal or replacement.
 
-The JSON validation, pairing, previews and export conventions follow JAM Theme Builder. The desktop suite tests these locally, including malformed files, stale writes, profile migration, high contrast and keyboard selection. For an independent compatibility check, open single, paired and whole exports in Theme Builder and verify that saving preserves the theme records.
+The JSON validation, pairing, previews and export conventions follow JAM Theme Builder. The desktop suite tests these locally, including malformed files, stale writes, catalog replacement, high contrast and keyboard selection. For an independent compatibility check, open single, paired and whole exports in Theme Builder and verify that saving preserves the theme records.
 
 ## Portable builds
 

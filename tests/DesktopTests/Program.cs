@@ -19,7 +19,9 @@ internal static class Program
         var lifetime = new ClassicDesktopStyleApplicationLifetime { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var scratch = Directory.CreateTempSubdirectory("Gallery-");
         string profile = scratch.CreateSubdirectory("Profile").FullName;
-        App.Build(profile).SetupWithLifetime(lifetime);
+        string defaults = Path.Combine(scratch.CreateSubdirectory("assets").FullName, "JAM Themes.json");
+        File.Copy(ThemeLibrary.DefaultPath, defaults);
+        App.Build(profile, defaults).SetupWithLifetime(lifetime);
         var window = (MainWindow)lifetime.MainWindow!;
         window.TestInterval = TimeSpan.FromMilliseconds(450);
         Application.Current!.RequestedThemeVariant = ThemeVariant.Dark;

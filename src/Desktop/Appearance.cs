@@ -24,9 +24,9 @@ internal sealed partial class Appearance : IDisposable
     public bool UseMica => last?.Mica == true && Library.Selected == null;
     public string? Warning => Library.Warning;
 
-    public Appearance(string directory)
+    public Appearance(string directory, string? defaultPath = null)
     {
-        Library = new ThemeLibrary(directory);
+        Library = new ThemeLibrary(directory, defaultPath);
         Library.Changed += ApplyChoice;
         Library.AppearanceChanging += BeginFade;
         Refresh(Desktop(), force: true);

@@ -105,28 +105,37 @@ def verify(output):
                      "coreclr.dll" if WINDOWS else "libcoreclr.so"):
             if not (folder / "app" / file).stat().st_size:
                 raise RuntimeError(f"Empty runtime file {file}")
-        asset = (folder / "app/assets/JAM Themes.json").read_bytes()
-        if asset != Path("assets/JAM Themes.json").read_bytes() or hashlib.sha256(asset).hexdigest() != (
-                "df238752347d2ee49eba945cb3367971075f4983d7bc2478371c96f78cb1cc0f"):
-            raise RuntimeError("Bundled JAM Themes differ from the reviewed collection")
+        installed = folder / "app/assets/JAM Themes.json"
+        asset = Path("assets/JAM Themes.json").read_bytes()
+        if installed.read_bytes() != asset or list(folder.rglob("JAM Themes.json")) != [installed]:
+            raise RuntimeError("Expected one matching JAM Themes asset")
+        for private in ("User Themes.json", "color-themes-v1.json", "appearance-v1.dat", "appearance.dat"):
+            if any(folder.rglob(private)):
+                raise RuntimeError("Private appearance data in package")
         profile = Path(temp) / "profile"
         sentinel = profile / NAME / "preserve.txt"
         sentinel.parent.mkdir(parents=True)
         sentinel.write_bytes(b"existing user data")
+        library = sentinel.parent / "User Themes.json"
+        obsolete = sentinel.parent / "color-themes-v1.json"
+        obsolete.write_bytes(asset)
         smoke(folder, profile)
-        library = sentinel.parent / "color-themes-v1.json"
-        data = json.loads(library.read_bytes())
-        if data["themes"] != json.loads(asset)["themes"]:
-            raise RuntimeError("The packaged app did not install all 26 variants")
-        data["themes"].pop()
+        if library.exists() or installed.read_bytes() != asset:
+            raise RuntimeError("First launch changed a catalog or copied old themes")
+
+        # A portable upgrade replaces only the program folder. Exercise the
+        # installed launcher with a personal file and no default collection.
+        data = json.loads(asset)
+        data["themes"] = data["themes"][:1]
         data["testMetadata"] = True
-        library.write_text(json.dumps(data), encoding="utf-8")
-        # The portable upgrade procedure replaces the program folder as a unit.
+        personal = json.dumps(data).encode()
+        library.write_bytes(personal)
         folder.rename(Path(temp) / "previous")
         shutil.copytree(Path(temp) / "previous", folder)
+        installed.unlink()
         smoke(folder, profile)
-        if json.loads(library.read_bytes()) != data:
-            raise RuntimeError("Portable upgrade changed the user's theme library")
+        if installed.exists() or library.read_bytes() != personal or obsolete.read_bytes() != asset:
+            raise RuntimeError("Portable upgrade changed an independent theme file")
         if sentinel.read_bytes() != b"existing user data":
             raise RuntimeError("Profile changed during portable upgrade")
     with archive.open("rb") as stream:

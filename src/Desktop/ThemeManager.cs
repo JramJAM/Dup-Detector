@@ -44,12 +44,12 @@ internal sealed class ThemeManager : Window
         var header = new StackPanel { Spacing = 8, Children =
         {
             new TextBlock { Text = "Your themes", FontSize = 22, FontWeight = FontWeight.SemiBold },
-            new TextBlock { Text = "Add a JSON theme or collection. Dup Detector skips existing IDs and leaves the original file unchanged.",
+            new TextBlock { Text = "Imports go to User Themes.json. A personal theme with the same ID takes priority over an installed theme.",
                 Classes = { "secondary" }, TextWrapping = TextWrapping.Wrap },
             new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { add, export } }
         }};
         var list = new ScrollViewer { Content = rows, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        AutomationProperties.SetName(list, "Imported themes");
+        AutomationProperties.SetName(list, "Installed and personal themes");
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(prompt, AutomationLiveSetting.Assertive);
         var remove = new Button { Content = "Remove" };
@@ -85,14 +85,15 @@ internal sealed class ThemeManager : Window
     private void Populate(string? message)
     {
         rows.Children.Clear();
-        foreach (var theme in library.Themes)
+        foreach (var theme in library.Themes.OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase))
         {
             string name = theme.Name.ReplaceLineEndings(" ");
             string id = theme.Id.ReplaceLineEndings(" ");
             var title = new TextBlock { Text = name, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
-            var info = new TextBlock { Text = $"{theme.Mode} · {id}", Classes = { "secondary" }, TextTrimming = TextTrimming.CharacterEllipsis };
+            string owner = library.OwnerName(theme.Id);
+            var info = new TextBlock { Text = $"{theme.Mode} · {owner} · {id}", Classes = { "secondary" }, TextTrimming = TextTrimming.CharacterEllipsis };
             var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { title, info } };
-            ToolTip.SetTip(labels, $"{name}, {theme.Mode}\n{id}");
+            ToolTip.SetTip(labels, $"{name}, {theme.Mode}\n{owner} · {id}");
             var more = new Button { Content = "…", Flyout = ExportMenu(theme), Padding = new Thickness(10, 6) };
             ToolTip.SetTip(more, "Export options");
             AutomationProperties.SetName(more, $"Export {name}, {theme.Mode} ({id})");
@@ -101,7 +102,7 @@ internal sealed class ThemeManager : Window
             request.Click += (_, _) =>
             {
                 pending = theme;
-                prompt.Text = $"Remove “{name}” ({theme.Mode}) from your color themes?" +
+                prompt.Text = $"Remove “{name}” ({theme.Mode}) from {owner}?" +
                     (theme == library.Selected ? " This will restore System Default." : "");
                 ToolTip.SetTip(prompt, prompt.Text);
                 confirm.IsVisible = true;
@@ -217,7 +218,7 @@ internal sealed class ThemeManager : Window
         foreach (var file in files)
         {
             string path = Path.GetFullPath(Path.Combine(folder, file.Name));
-            if (Paths.Comparer.Equals(path, library.CollectionPath) || Paths.Comparer.Equals(path, ThemeLibrary.DefaultPath))
+            if (Paths.Comparer.Equals(path, library.CollectionPath) || Paths.Comparer.Equals(path, library.InstalledPath))
                 throw new IOException("Choose a different file from the app’s theme collection.");
         }
         await Task.Run(() => ExportFiles(folder, files));

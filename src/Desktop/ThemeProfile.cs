@@ -8,13 +8,10 @@ namespace DupDetector;
 internal sealed class ThemeProfile
 {
     private const int MaxBytes = ThemeFile.MaxBytes;
-    // Keep the old combined DPAPI profile intact. Versioned stores let a
-    // fresh installation and an upgrade start with the same library.
-    internal const string Legacy = "appearance.dat";
     internal const string Preference = "appearance-v1.dat";
-    internal const string Collection = "color-themes-v1.json";
+    internal const string Personal = "User Themes.json";
     private readonly string fileName;
-    private bool Protect => OperatingSystem.IsWindows() && fileName != Collection;
+    private bool Protect => OperatingSystem.IsWindows() && fileName == Preference;
     internal string FilePath => Path.Combine(directory, fileName);
     private readonly string directory;
     private byte[]? original;
@@ -22,7 +19,8 @@ internal sealed class ThemeProfile
     internal ThemeProfile(string directory, string fileName)
     {
         if (!Path.IsPathFullyQualified(directory)) throw new DirectoryNotFoundException();
-        if (fileName is not (Legacy or Preference or Collection)) throw new ArgumentException(nameof(fileName));
+        if (Path.GetFileName(fileName) != fileName || string.IsNullOrWhiteSpace(fileName))
+            throw new ArgumentException(nameof(fileName));
         this.fileName = fileName;
         this.directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
     }
@@ -71,7 +69,17 @@ internal sealed class ThemeProfile
         return data;
     }
 
-    internal bool TrySave(byte[] data)
+    private bool Matches(byte[]? data) => data == null ? original == null :
+        original != null && SHA256.HashData(data).SequenceEqual(original);
+
+    private bool IsCurrent()
+    {
+        if (!Directory.Exists(directory)) return original == null;
+        using var paths = new Paths();
+        return Matches(ReadCurrent(paths.Hold(directory), FilePath));
+    }
+
+    internal bool TrySave(byte[] data, ThemeProfile? checkOwner = null)
     {
         if (data.Length > MaxBytes) throw new InvalidDataException("The file exceeds 16 MiB.");
         // Serialize writers across app instances, then compare the complete
@@ -86,7 +94,7 @@ internal sealed class ThemeProfile
         try
         {
             using var paths = new Paths();
-            var parent = paths.Hold(directory, create: true);
+            var parent = paths.Hold(directory, create: original == null);
             // Anchor Linux writes to the open directory as well as validating
             // that the original path still identifies that same directory.
             string target = OperatingSystem.IsLinux()
@@ -112,10 +120,20 @@ internal sealed class ThemeProfile
                 }
                 paths.Validate();
                 byte[]? current = ReadCurrent(parent, path);
-                if (current == null ? original != null : original == null || !SHA256.HashData(current).SequenceEqual(original))
-                    return false;
+                // A personal override added by a second window can change who
+                // owns a visible default. Check both snapshots under the same lock.
+                if (!Matches(current) || checkOwner?.IsCurrent() == false) return false;
                 if (current != null && File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly))
                     throw new UnauthorizedAccessException("This file is read-only.");
+                if (OperatingSystem.IsLinux() && current != null && fileName is not (Preference or Personal))
+                {
+                    // A portable installation may be shared. Keep the original
+                    // read/write permissions on its catalog when replacing it.
+                    var mode = File.GetUnixFileMode(path);
+                    if ((mode & UnixFileMode.UserWrite) == 0)
+                        throw new UnauthorizedAccessException("This file is read-only.");
+                    File.SetUnixFileMode(temp, mode & (UnixFileMode)0x1ff);
+                }
                 File.Move(temp, path, overwrite: original != null);
                 created = false;
                 original = next;
